@@ -5,7 +5,6 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives @'
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -78,18 +77,19 @@ public sealed class Watch : IDisposable {
     /// Types for some seconds and tells when the screen changed, in milliseconds.
     public double[] Typing(int[] scans, double perSecond, double seconds) {
         var clock = Stopwatch.StartNew();
-        var changes = new List<double>();
-        int sent = 0;
+        var changes = new double[4096];
+        int sent = 0, seen = 0;
         bool down = false;
         while (clock.Elapsed.TotalSeconds < seconds) {
             double beat = clock.Elapsed.TotalSeconds * perSecond;
             if (!down && beat >= sent) { Win.Press(scans[sent % scans.Length], true); down = true; }
             if (down && beat >= sent + 0.45) { Win.Press(scans[sent++ % scans.Length], false); down = false; }
-            if (Changed()) changes.Add(clock.Elapsed.TotalMilliseconds);
+            if (Changed() && seen < changes.Length) changes[seen++] = clock.Elapsed.TotalMilliseconds;
         }
         if (down) Win.Press(scans[sent++ % scans.Length], false);
         Sent = sent;
-        return changes.ToArray();
+        Array.Resize(ref changes, seen);
+        return changes;
     }
     public int Sent;
 }
