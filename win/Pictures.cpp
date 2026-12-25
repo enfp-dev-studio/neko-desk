@@ -73,14 +73,14 @@ void Painter::connect() {
     scaled.clear();
     for (int i = 0; i < nk_image_count(); i++) {
         ComPtr<IWICBitmapSource> picture = pictures->load(nk_image_path(i));
-        ComPtr<IWICBitmapScaler> small;
+        ComPtr<IWICBitmapScaler> shrunk;
         ComPtr<ID2D1Bitmap> bitmap;
         UINT w, h;
         picture->GetSize(&w, &h);
-        check(pictures->wic->CreateBitmapScaler(&small), L"WIC");
-        check(small->Initialize(picture.Get(), std::max(1u, UINT(std::lround(w * scale))), std::max(1u, UINT(std::lround(h * scale))),
+        check(pictures->wic->CreateBitmapScaler(&shrunk), L"WIC");
+        check(shrunk->Initialize(picture.Get(), std::max(1u, UINT(std::lround(w * scale))), std::max(1u, UINT(std::lround(h * scale))),
                                 WICBitmapInterpolationModeFant), L"WIC");
-        check(target->CreateBitmapFromWicBitmap(small.Get(), nullptr, &bitmap), L"Direct2D");
+        check(target->CreateBitmapFromWicBitmap(shrunk.Get(), nullptr, &bitmap), L"Direct2D");
         scaled.push_back(bitmap);
     }
 }
@@ -206,16 +206,16 @@ std::vector<uint8_t> Pictures::png(IWICBitmap *picture) {
 }
 
 HBITMAP Pictures::forWindow(IWICBitmapSource *picture, int side) {
-    ComPtr<IWICBitmapScaler> small;
+    ComPtr<IWICBitmapScaler> shrunk;
     UINT w, h;
     picture->GetSize(&w, &h);
-    check(wic->CreateBitmapScaler(&small), L"WIC");
-    check(small->Initialize(picture, UINT(side), UINT(side), UINT(side) >= w ? WICBitmapInterpolationModeNearestNeighbor
+    check(wic->CreateBitmapScaler(&shrunk), L"WIC");
+    check(shrunk->Initialize(picture, UINT(side), UINT(side), UINT(side) >= w ? WICBitmapInterpolationModeNearestNeighbor
                                                                             : WICBitmapInterpolationModeFant), L"WIC");
     BITMAPINFO info{};
     info.bmiHeader = {sizeof(BITMAPINFOHEADER), side, -side, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
     void *bits;
     HBITMAP bitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-    check(small->CopyPixels(nullptr, UINT(side) * 4, UINT(side * side) * 4, static_cast<BYTE *>(bits)), L"WIC");
+    check(shrunk->CopyPixels(nullptr, UINT(side) * 4, UINT(side * side) * 4, static_cast<BYTE *>(bits)), L"WIC");
     return bitmap;
 }
