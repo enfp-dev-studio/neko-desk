@@ -75,8 +75,8 @@ $motion = Get-Content (Join-Path $PSScriptRoot '../../assets/motion.json') -Raw 
 $middleX, $middleY = $motion.scene.middle
 $faceX = ($middleX + $motion.cats.cheese.lie.eyes[0]) / $motion.scene.w
 $faceY = ($middleY + $motion.cats.cheese.lie.eyes[1]) / $motion.scene.h
-$underPaws = $motion.keys | ForEach-Object {
-    [pscustomobject]@{ X = ($middleX + $_.foot[0] - 28) / $motion.scene.w; Y = ($middleY + $_.foot[1] + 8) / $motion.scene.h; W = 56 / $motion.scene.w; H = 16 / $motion.scene.h }
+$underPaws = $motion.cats.cheese.feet | ForEach-Object {
+    [pscustomobject]@{ X = ($middleX + $_[0] - 28) / $motion.scene.w; Y = ($middleY + $_[1] + 8) / $motion.scene.h; W = 56 / $motion.scene.w; H = 16 / $motion.scene.h }
 }
 $seen = 'scene/keyboard/base', 'scene/cheese/sit/body', 'scene/cheese/sit/head', 'scene/cheese/lie/body', 'scene/cheese/lie/head' | ForEach-Object {
     $picture = [System.Drawing.Image]::FromFile((Resolve-Path (Join-Path $PSScriptRoot "../../assets/$_.png")))

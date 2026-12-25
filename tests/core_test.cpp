@@ -5,14 +5,15 @@
 struct Vec { float x, y; };
 struct Placed { const char *picture; Vec at; };
 enum { LEFT, RIGHT };
-struct CatsKey { float upTo; int paw; Vec press, foot, lean, shoulder, letter; };
+struct CatsKey { float upTo; int paw; Vec press, lean, letter; };
 enum Layer {
     BASE, KEY1, KEY2, KEY3, FRONT, BODY, HEAD, CHIN, EYES, MOUTH,
     LEFT_ARM_LINE, LEFT_PAW_LINE, LEFT_ARM, LEFT_PAW, RIGHT_ARM_LINE, RIGHT_PAW_LINE, RIGHT_ARM, RIGHT_PAW, LAYERS
 };
-struct Posture { Vec lift; bool turns; Layer order[LAYERS + 1]; };
-struct Look { Vec eyes, arms[2], sparks[2]; };
-struct Breed { Look looks[2]; Vec meet; float follows[2]; };
+struct Posture { Vec lift; Layer order[LAYERS + 1]; };
+struct Arm { bool turns; Vec at, follows, pull[NK_KEYS]; };
+struct Look { Vec eyes; Arm arms[2]; Vec sparks[2]; };
+struct Breed { Look looks[2]; Vec meet, feet[NK_KEYS]; };
 #include "motion_data.h"
 
 #include <algorithm>
@@ -126,7 +127,7 @@ struct Desk {
             std::string here = "?";
             for (int k = 0; k < NK_KEYS; k++) {
                 const CatsKey &key = motion::keys[k];
-                const Vec v{at.x - key.foot.x, at.y - key.foot.y};
+                const Vec foot = motion::cats[b].feet[k], v{at.x - foot.x, at.y - foot.y};
                 auto along = [&](Vec way) { // how far it is on this way, or -1 when it is beside it
                     float d = (v.x * way.x + v.y * way.y) / (way.x * way.x + way.y * way.y);
                     return d < -0.01f || d > 1.01f || std::hypot(v.x - d * way.x, v.y - d * way.y) > 0.5f ? -1 : d;
@@ -255,11 +256,13 @@ static void pawsNeverLeaveTheKeyTheyPress() {
         int presses = 0, seen[NK_KEYS] = {}, sent[NK_KEYS] = {};
         bool up[NK_KEYS] = {true, true, true};
         Vec before[2] = {d.sole(LEFT), d.sole(RIGHT)};
+        const Vec *feet = motion::cats[NK_CHEESE].feet;
+        const double apart = std::hypot(feet[2].x - feet[1].x, feet[2].y - feet[1].y);
         for (int i = 0; i < 600 || d.t < last + 0.5; i++) {
             if (i < 600 && d.t >= next - 1e-6) d.tap(words[presses % 12]), sent[words[presses++ % 12]]++, next += 1 / rate, last = d.t;
             d.step();
             for (int k = 0; k < NK_KEYS; k++) {
-                const Vec foot = motion::keys[k].foot;
+                const Vec foot = feet[k];
                 float deep = d.depth(k), near = 1e9f;
                 CHECK(deep > -0.001f && deep < 1.001f);
                 if (up[k] && deep > 0.9f) seen[k]++, up[k] = false;
@@ -272,7 +275,7 @@ static void pawsNeverLeaveTheKeyTheyPress() {
             }
             for (int paw : {LEFT, RIGHT}) {
                 Vec at = d.sole(paw);
-                CHECK(std::hypot(at.x - before[paw].x, at.y - before[paw].y) < std::hypot(motion::keys[2].foot.x - motion::keys[1].foot.x, motion::keys[2].foot.y - motion::keys[1].foot.y)); // it never jumps over
+                CHECK(std::hypot(at.x - before[paw].x, at.y - before[paw].y) < apart); // it never jumps over
                 if (paw == LEFT) CHECK(std::fabs(at.x - before[paw].x) < 8); // it has a single key
                 before[paw] = at;
             }
@@ -375,25 +378,30 @@ static void changesWithoutAJump() {
     }
 }
 static void armsReachFromThePawToTheShoulder() {
-    Desk d;
-    nk_set_cats(d.core, 1);
     const Vec top = motion::shoulder, bottom = motion::sole;
-    for (int i = 0; i < 700; i++) {
-        if (i % (i < 200 ? 30 : i < 450 ? 7 : 35) == 0 && i < 650) d.tap(i % 3);
-        d.step();
-        const Posture &is = motion::postures[d.pose() == "lie"];
-        for (int paw : {LEFT, RIGHT}) {
-            Vec sole = d.sole(paw), ankle = d.limb("arm", paw, bottom), end = d.limb("arm", paw, top), beside = d.limb("arm", paw, {bottom.x + 10, bottom.y});
-            const Vec arm = motion::cats[NK_CHEESE].looks[d.pose() == "lie"].arms[paw];
-            if (is.turns) { // it goes up and down with the body, and to the side no further than the other key pulls it
-                Vec with = d.moved(NK_CHEESE, d.of(NK_CHEESE, d.pose() + "/body"), arm), pull = motion::keys[1].shoulder;
-                CHECK(end.y > with.y + std::min(0.f, pull.y) - 0.1f && end.y < with.y + std::max(0.f, pull.y) + 0.1f);
-                CHECK(std::fabs(end.x - arm.x) < std::fabs(pull.x) + std::fabs(motion::keys[1].lean.x) + 4);
-            } else CHECK(std::hypot(end.x - ankle.x - arm.x, end.y - ankle.y - arm.y) < 0.1f);
-            CHECK(std::hypot(ankle.x - sole.x - motion::ankle.x, ankle.y - sole.y - motion::ankle.y) < 0.1f);
-            CHECK(std::fabs(std::hypot(beside.x - ankle.x, beside.y - ankle.y) - 10) < 0.01f); // as thick as ever
-            Vec line = d.limb("arm_line", paw, top);
-            CHECK(std::hypot(line.x - end.x, line.y - end.y) < 0.1f);
+    for (int b = 0; b < NK_BREEDS; b++) {
+        Desk d;
+        nk_set_cats(d.core, 1 << b);
+        for (int i = 0; i < 700; i++) {
+            if (i % (i < 200 ? 30 : i < 450 ? 7 : 35) == 0 && i < 650) d.tap(i % 3);
+            d.step();
+            const std::string pose = d.pose(b), paws = d.paws(b);
+            for (int paw : {LEFT, RIGHT}) {
+                Vec sole = d.sole(paw, b), ankle = d.limb("arm", paw, bottom, b), end = d.limb("arm", paw, top, b), beside = d.limb("arm", paw, {bottom.x + 10, bottom.y}, b);
+                const Arm &arm = motion::cats[b].looks[pose == "lie"].arms[paw];
+                if (arm.turns) { // it goes along with the body, and with the paw from the one key to the other
+                    const Vec with = d.moved(b, d.of(b, pose + "/body"), arm.at), one = arm.pull[paw == LEFT ? 0 : 1], other = arm.pull[paw == LEFT ? 0 : 2];
+                    const Vec pull{end.x - arm.at.x - (with.x - arm.at.x) * arm.follows.x, end.y - arm.at.y - (with.y - arm.at.y) * arm.follows.y};
+                    const double way = std::hypot(one.x - other.x, one.y - other.y), detour = std::hypot(pull.x - one.x, pull.y - one.y) + std::hypot(pull.x - other.x, pull.y - other.y) - way;
+                    CHECK(detour < 0.2);
+                    const char key = paws[paw == LEFT ? 0 : paws.find(' ') + 1]; // it is on this one
+                    if (key != '?') CHECK(std::hypot(pull.x - arm.pull[key - '1'].x, pull.y - arm.pull[key - '1'].y) < 0.1f);
+                } else CHECK(std::hypot(end.x - ankle.x - arm.at.x, end.y - ankle.y - arm.at.y) < 0.1f);
+                CHECK(std::hypot(ankle.x - sole.x - motion::ankle.x, ankle.y - sole.y - motion::ankle.y) < 0.1f);
+                CHECK(std::fabs(std::hypot(beside.x - ankle.x, beside.y - ankle.y) - 10) < 0.01f); // as thick as ever
+                Vec line = d.limb("arm_line", paw, top, b);
+                CHECK(std::hypot(line.x - end.x, line.y - end.y) < 0.1f);
+            }
         }
     }
 }
@@ -412,9 +420,9 @@ static void headAndShouldersGoWithThePaws() {
             CHECK(goes(still.moved(b, body, neck), d.moved(b, body, neck)));
             CHECK(std::hypot(foot.x - motion::stands.x, foot.y - motion::stands.y) < 0.1f); // it leans and gives way, but stands
             for (int paw : {LEFT, RIGHT}) {
-                const Vec arm = motion::cats[b].looks[0].arms[paw], with = d.moved(b, body, arm), end = d.limb("arm", paw, motion::shoulder, b);
-                const Vec pull = key.paw == paw ? key.shoulder : Vec{0, 0};
-                CHECK(std::hypot(end.x - arm.x - (with.x - arm.x) * motion::cats[b].follows[paw] - pull.x, end.y - with.y - pull.y) < 0.1f);
+                const Arm &arm = motion::cats[b].looks[0].arms[paw];
+                const Vec with = d.moved(b, body, arm.at), end = d.limb("arm", paw, motion::shoulder, b), pull = arm.pull[key.paw == paw ? k : paw == LEFT ? 0 : NK_KEYS - 1];
+                CHECK(std::hypot(end.x - arm.at.x - (with.x - arm.at.x) * arm.follows.x - pull.x, end.y - arm.at.y - (with.y - arm.at.y) * arm.follows.y - pull.y) < 0.1f);
             }
         }
 }

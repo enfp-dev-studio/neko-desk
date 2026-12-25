@@ -24,6 +24,19 @@ def order(pose):
     return "{" + ", ".join(n.upper() for n in [*names, "layers"]) + "}"
 
 
+def arm(a):
+    """One that turns about a shoulder, or one that only goes along with its paw."""
+    if "from_ankle" in a:
+        return [False, a["from_ankle"], [0, 0], [[0, 0]] * len(m["keys"])]
+    assert len(a["pull"]) == len(m["keys"]), "a pull to every key"
+    return [True, a["at"], a["follows"], a["pull"]]
+
+
+def breed(cat):
+    assert len(cat["feet"]) == len(m["keys"]), "a place on every key"
+    return [[[look["eyes"], [arm(a) for a in look["arms"]], look["sparks"]] for look in (cat["sit"], cat["lie"])], cat["meet"], cat["feet"]]
+
+
 m = json.load(open(sys.argv[1], encoding="utf-8"))
 scene, gaze, letter, cats = m["scene"], m["gaze"], m["letter"], ("cheese", "russian", "ragdoll")
 folder = Path(sys.argv[1]).parent
@@ -40,9 +53,8 @@ out.append(f"constexpr int fromLeft[] = {{{', '.join(str(cats.index(cat)) for ca
 assert sorted(scene["from_left"]) == sorted(cats), "every cat has a place"
 out += [f"constexpr float bob[3] = {c(m['bob'])};"]
 out += ["constexpr CatsKey keys[] = {",
-        *(f"  {{{c(k['up_to'])}, {dict(L='LEFT', R='RIGHT')[k['paw']]}, {c([k[name] for name in ('press', 'foot', 'lean', 'shoulder', 'letter')])[1:]}," for k in m["keys"]), "};"]
-out += ["constexpr Posture postures[] = {", *(f"  {{{c(p['lift'])}, {c(p['turns'])}, {order(name)}}}," for name in ("sit", "lie") for p in [m["poses"][name]]), "};"]
-out += ["constexpr Breed cats[] = {",
-        *(f"  {c([[[[look[k] for k in ('eyes', 'arms', 'sparks')] for look in (m['cats'][cat]['sit'], m['cats'][cat]['lie'])], m['cats'][cat]['meet'], m['cats'][cat]['follows']]])[1:-1]}," for cat in cats), "};"]
+        *(f"  {{{c(k['up_to'])}, {dict(L='LEFT', R='RIGHT')[k['paw']]}, {c([k[name] for name in ('press', 'lean', 'letter')])[1:]}," for k in m["keys"]), "};"]
+out += ["constexpr Posture postures[] = {", *(f"  {{{c(p['lift'])}, {order(name)}}}," for name in ("sit", "lie") for p in [m["poses"][name]]), "};"]
+out += ["constexpr Breed cats[] = {", *(f"  {c(breed(m['cats'][cat]))}," for cat in cats), "};"]
 out += ["constexpr Placed places[] = {", *(f"  {c([name, at])}," for name, at in m["places"].items()), "};", "}", ""]
 open(sys.argv[2], "w", encoding="utf-8").write("\n".join(out))

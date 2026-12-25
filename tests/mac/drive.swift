@@ -91,7 +91,7 @@ enum Scene {
     static let forehead = point(number("cats.cheese.sit.eyes.0"), number("cats.cheese.sit.eyes.1") - 45)
     /// Under the paw on each of the keys: nothing moves there but paws and keys, not even when the cat breathes. (Its arms do, further up.)
     static let keys = (0..<3).map { key -> CGRect in
-        let from = point(number("keys.\(key).foot.0") - 28, number("keys.\(key).foot.1") + 8), to = point(number("keys.\(key).foot.0") + 28, number("keys.\(key).foot.1") + 24)
+        let from = point(number("cats.cheese.feet.\(key).0") - 28, number("cats.cheese.feet.\(key).1") + 8), to = point(number("cats.cheese.feet.\(key).0") + 28, number("cats.cheese.feet.\(key).1") + 24)
         return CGRect(x: from.x, y: from.y, width: to.x - from.x, height: to.y - from.y)
     }
 }

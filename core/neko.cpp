@@ -22,9 +22,7 @@ struct CatsKey {
     float upTo;        // see column in keys.h
     int paw;           // that presses it
     Vec press;         // how far it goes, and which way
-    Vec foot;          // where the sole is that rests on it
-    Vec lean;          // how far the cat leans to reach it, sitting,
-    Vec shoulder;      // and how far the shoulder of that paw goes along
+    Vec lean;          // how far a cat leans to reach it, sitting
     Vec letter;        // where its letter pops up
 };
 enum Layer {
@@ -33,18 +31,23 @@ enum Layer {
 };
 struct Posture {
     Vec lift;          // how far a paw swings up
-    bool turns;        // the arms, about the shoulders; otherwise they only go along with the paws
     Layer order[LAYERS + 1]; // from the back to the front, up to LAYERS
+};
+struct Arm {
+    bool turns;        // about the shoulder; otherwise it only goes along with the paw
+    Vec at;            // the shoulder, or, when it does not turn, how far it stretches from the ankle
+    Vec follows;       // how much of the body's way the shoulder goes too, aside and down
+    Vec pull[NK_KEYS]; // how far the shoulder goes along with the paw to each of the keys
 };
 struct Look {
     Vec eyes;          // the middle between them
-    Vec arms[PAWS];    // the shoulders, or, when the arms do not turn, how far they stretch from the ankles
+    Arm arms[PAWS];
     Vec sparks[PAWS];  // beside the ears, where hearts and sparkles begin
 };
 struct Breed {
     Look looks[POSES];
     Vec meet;          // where the eyes are when one set of pictures gives way to the other
-    float follows[PAWS]; // how much of the body's way to the side the shoulders go too
+    Vec feet[NK_KEYS]; // where the sole is that rests on each of the keys
 };
 
 #include "motion_data.h"
@@ -617,7 +620,6 @@ struct NekoCore {
         const Library &all = library();
         const Shape is = shape(b);
         const Posture &posture = motion::postures[is.pose];
-        const Breed &breed = motion::cats[b];
         const Mat square = Mat::move(c.at), body = square * is.body, head = square * is.head, face = head * Mat::move(c.gaze);
         float t = float(now - c.since);
         bool yawns = c.mood == Mood::YAWNING && t > 0.35f && t < 1.45f, smiles = happy(c) && !c.asleep();
@@ -633,13 +635,14 @@ struct NekoCore {
             case BASE: case FRONT: part(image, square, NK_HIT_KEYBOARD); break;
             case BODY: part(image, body, b); break;
             case LEFT_PAW: case LEFT_PAW_LINE: case RIGHT_PAW: case RIGHT_PAW_LINE: {
-                part(image, square * Mat::move(sole(c, c.legs[*l >= RIGHT_ARM_LINE]) - motion::sole), b);
+                part(image, square * Mat::move(sole(b, c.legs[*l >= RIGHT_ARM_LINE]) - motion::sole), b);
                 break;
             }
             case LEFT_ARM: case LEFT_ARM_LINE: case RIGHT_ARM: case RIGHT_ARM_LINE: {
                 const int side = *l >= RIGHT_ARM_LINE;
-                const Vec ankle = sole(c, c.legs[side]) + motion::ankle, arm = breed.looks[is.pose].arms[side];
-                part(image, square * reach(ankle, posture.turns ? shoulder(is.body, arm, c.legs[side], breed.follows[side]) : ankle + arm), b);
+                const Vec ankle = sole(b, c.legs[side]) + motion::ankle;
+                const Arm &arm = motion::cats[b].looks[is.pose].arms[side];
+                part(image, square * reach(ankle, arm.turns ? shoulder(is.body, arm, c.legs[side]) : ankle + arm.at), b);
                 break;
             }
             case HEAD: part(image, head, b); break;
@@ -651,15 +654,14 @@ struct NekoCore {
         }
     }
     /// Where the middle of a paw's sole is. On its way to the key next to its own it swings out a little.
-    static Vec sole(const Cat &c, const Leg &l) {
-        const CatsKey &a = motion::keys[l.from], &z = motion::keys[l.key];
-        const Vec lift = mix(motion::postures[SIT].lift, motion::postures[LIE].lift, c.way / kWay);
-        return mix(a.foot, z.foot, l.along) + motion::swerve * (4 * l.along * (1 - l.along)) + (l.high > 0 ? lift * l.high : z.press * -l.high);
+    Vec sole(int b, const Leg &l) const {
+        const Vec *feet = motion::cats[b].feet, lift = mix(motion::postures[SIT].lift, motion::postures[LIE].lift, cats[size_t(b)].way / kWay);
+        return mix(feet[l.from], feet[l.key], l.along) + motion::swerve * (4 * l.along * (1 - l.along)) + (l.high > 0 ? lift * l.high : motion::keys[l.key].press * -l.high);
     }
-    /// Up and down it goes with the body, but aside only in part, and as far as the paw takes it.
-    static Vec shoulder(const Mat &body, Vec at, const Leg &l, float follows) {
-        const Vec with = body * at, pulled = mix(motion::keys[l.from].shoulder, motion::keys[l.key].shoulder, l.along);
-        return Vec{mix(at.x, with.x, follows), with.y} + pulled;
+    /// It goes some of the way the body goes, and some of the way of the paw.
+    static Vec shoulder(const Mat &body, const Arm &arm, const Leg &l) {
+        const Vec way = body * arm.at - arm.at;
+        return arm.at + Vec{way.x * arm.follows.x, way.y * arm.follows.y} + mix(arm.pull[l.from], arm.pull[l.key], l.along);
     }
     /// Turns the picture of an arm so that it goes from the ankle to the shoulder, and makes it as long as that; it is always as thick.
     static Mat reach(Vec ankle, Vec shoulder) {
