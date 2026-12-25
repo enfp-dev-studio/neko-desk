@@ -36,6 +36,6 @@ cp assets/icon/app-32.png build/AppIcon.iconset/icon_32x32.png
 iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
 cp -R assets LICENSE "$APP/Contents/Resources/"
 for lang in ko en ja; do mkdir -p "$APP/Contents/Resources/$lang.lproj"; done
-codesign --force --sign "${NEKO_SIGN_IDENTITY:--}" --options runtime "$APP"
+codesign --force --sign "${NEKO_SIGN_IDENTITY:--}" ${NEKO_SIGN_IDENTITY:+--timestamp} --options runtime "$APP"
 rm -rf build/obj build/AppIcon.iconset
 echo "$PWD/$APP"
