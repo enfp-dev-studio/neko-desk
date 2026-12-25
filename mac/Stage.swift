@@ -34,7 +34,9 @@ final class Stage {
         nk_set_rest_speed(core, Options.speed)
         nk_set_cats(core, Int32(Settings.cats))
 
-        window.scene.onMouseDown = { [unowned self] _ in press = (NSEvent.mouseLocation, place, false) }
+        window.scene.onMouseDown = { [unowned self] in // where it was pressed, even if the mouse has moved on since
+            press = (window.convertPoint(toScreen: $0.locationInWindow), place, false)
+        }
         window.scene.onMouseDragged = { [unowned self] _ in drag() }
         window.scene.onMouseUp = { [unowned self] _ in release() }
         window.scene.onMenu = { [unowned self] in onMenu?($0) }

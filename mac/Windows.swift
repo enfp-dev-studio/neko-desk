@@ -15,6 +15,7 @@ final class Hello: NSObject, NSPopoverDelegate {
         stack.alignment = .leading
         stack.edgeInsets = NSEdgeInsets(top: 16, left: 18, bottom: 16, right: 18)
         stack.setCustomSpacing(14, after: stack.arrangedSubviews[1])
+        stack.widthAnchor.constraint(equalToConstant: 270 + 18 * 2).isActive = true
         popover.contentViewController = NSViewController()
         popover.contentViewController!.view = stack
         popover.behavior = .applicationDefined
