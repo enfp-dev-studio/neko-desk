@@ -25,11 +25,12 @@ jobs:
       - name: Core checks
         run: ./tests/run.sh
       - name: Build
-        run: ./build.sh
+        run: mkdir -p out && ./build.sh && swiftc -O tests/mac/drive.swift -o build/drive
       - name: What keys type on many layouts
         run: swiftc -O mac/Letters.swift tests/mac/letters/main.swift -o build/letters && build/letters --switch
       - name: Asking for Input Monitoring
-        run: swiftc -O tests/mac/drive.swift -o build/drive && ./tests/mac/permission.sh out
+        if: always()
+        run: ./tests/mac/permission.sh out
       - name: Type for real and film it
         if: always()
         run: |

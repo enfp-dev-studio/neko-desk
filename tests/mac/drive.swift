@@ -72,6 +72,13 @@ enum Scene {
         } as! Double
     }
     private static func y(_ inSquare: Double) -> Double { (number("square.y") + inSquare) / number("scene.h") }
+    /// The three cats and their keyboards, without the room around them.
+    static let content = ["scene/keyboard/base", "scene/cheese/body", "scene/russian/body", "scene/ragdoll/body"].reduce(CGRect.null) { all, name in
+        let place = (motion["places"] as! [String: [Double]])[name]!, picture = NSImageRep(contentsOfFile: "assets/\(name).png")!
+        let left = (number("scene.w") - number("square.side")) / 2 - number("square.gap") + place[0]
+        return all.union(CGRect(x: left / number("scene.w"), y: y(place[1]), width: (Double(picture.pixelsWide) + 2 * number("square.gap")) / number("scene.w"),
+                                height: Double(picture.pixelsHigh) / number("scene.h")))
+    }
     /// The face of the cat on the left when all three are there.
     static let face = CGPoint(x: ((number("scene.w") - number("square.side")) / 2 - number("square.gap") + number("face.at.0")) / number("scene.w"),
                               y: y(number("face.at.1")))
@@ -397,9 +404,10 @@ case "--quit":
     exit(neko() == nil ? 0 : 1)
 case "--on-screen":
     let screens = NSScreen.screens.map(\.frame), frame = cats()?.frame ?? .zero
-    let content = CGRect(x: frame.minX, y: frame.midY, width: frame.width, height: frame.height / 2)
-    print("cats at \(frame), screens \(screens)")
-    exit(screens.contains { $0.insetBy(dx: -12, dy: -12).contains(content) } ? 0 : 1)
+    let c = Scene.content, content = CGRect(x: frame.minX + c.minX * frame.width, y: frame.minY + c.minY * frame.height,
+                                            width: c.width * frame.width, height: c.height * frame.height)
+    print("cats at \(content), screens \(screens)")
+    exit(screens.contains { $0.insetBy(dx: -1, dy: -1).contains(content) } ? 0 : 1)
 default: break
 }
 

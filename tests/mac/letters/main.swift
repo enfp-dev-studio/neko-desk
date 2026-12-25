@@ -30,6 +30,7 @@ for (name, plain, shifted) in layouts {
 }
 
 if CommandLine.arguments.contains("--switch") {
+    TISEnableInputSource(Letters.find("com.apple.inputmethod.Korean")!) // its modes can only be enabled after it
     for (id, wanted) in [("com.apple.inputmethod.Korean.2SetKorean", "ㅎ"), ("com.apple.keylayout.French", "G"), ("com.apple.keylayout.ABC", "G")] {
         let source = Letters.find(id)!
         TISEnableInputSource(source)
