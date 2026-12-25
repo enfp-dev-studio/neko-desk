@@ -41,14 +41,22 @@ public static class Win {
 }
 '@
 [void][Win]::SetProcessDPIAware()
-# Where things are in the cats' window, 0..1 from the top left: the face of the cat on the left when all three are there, and
-# the part of the keys that only changes when one goes down, above the letters that pop up.
+# Where things are in the window, 0..1 from the top left, with one cat as on the first launch: the cat whether it sits or lies,
+# the part of the keys that only changes when one goes down, above the letters that pop up, and all that can be seen.
 $motion = Get-Content (Join-Path $PSScriptRoot '../../assets/motion.json') -Raw | ConvertFrom-Json
 $square = $motion.square
-$faceX = (($motion.scene.w - $square.side) / 2 - $square.gap + $motion.face.at[0]) / $motion.scene.w
-$faceY = ($square.y + $motion.face.at[1]) / $motion.scene.h
+$faceX = (($motion.scene.w - $square.side) / 2 + $motion.eyes.cheese.lie[0]) / $motion.scene.w
+$faceY = ($square.y + $motion.eyes.cheese.lie[1]) / $motion.scene.h
 $keysTop = ($square.y + $motion.places.'scene/keyboard/key1_down'[1]) / $motion.scene.h
 $keysBottom = ($square.y + $motion.keys[0].letter[1] - 70) / $motion.scene.h
+$seen = 'scene/keyboard/base', 'scene/cheese/sit/body', 'scene/cheese/lie/body' | ForEach-Object {
+    $picture = [System.Drawing.Image]::FromFile((Resolve-Path (Join-Path $PSScriptRoot "../../assets/$_.png")))
+    $x = ($motion.scene.w - $square.side) / 2 + $motion.places.$_[0]; $y = $square.y + $motion.places.$_[1]
+    [pscustomobject]@{ Left = $x / $motion.scene.w; Top = $y / $motion.scene.h; Right = ($x + $picture.Width) / $motion.scene.w; Bottom = ($y + $picture.Height) / $motion.scene.h }
+    $picture.Dispose()
+}
+$seenLeft = ($seen.Left | Measure-Object -Minimum).Minimum; $seenTop = ($seen.Top | Measure-Object -Minimum).Minimum
+$seenRight = ($seen.Right | Measure-Object -Maximum).Maximum; $seenBottom = ($seen.Bottom | Measure-Object -Maximum).Maximum
 New-Item -ItemType Directory -Force $Out | Out-Null
 $key = 'HKCU:\Software\enfpdev\Neko Desk'
 $failed = 0
@@ -205,7 +213,9 @@ $form.WindowState = 'Maximized'
 Stop-Neko
 Remove-ItemProperty $key clickThrough, sound
 
-# Menus and windows in three languages.
+# Menus and windows in three languages, with the cat in the middle, where the windows open.
+$s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+Set-ItemProperty $key placeX ([int]($s.Width / 2)); Set-ItemProperty $key placeY ([int]($s.Height * 0.65))
 foreach ($lang in 'ko', 'en', 'ja') {
     Start-Neko '--lang', $lang
     $r = CatsAt; $catX = $r.Left + [int]($w * $faceX); $catY = $r.Top + [int]($h * $faceY)
@@ -217,9 +227,7 @@ foreach ($lang in 'ko', 'en', 'ja') {
         Shot "$lang-$($item[1])"
         $panel = Find 'NekoDeskPanel'
         Check "$lang $($item[1]) opens" ($panel -ne 0) $panel
-        $p = [Win+Rect]::new(); [void][Win]::GetWindowRect($panel, [ref]$p)
-        $x = [int]([Math]::Max($p.Left, $r.Left) + [Math]::Min($p.Right, $r.Right)) / 2; $y = $catY + 20 # where both of them are
-        $top = [Win]::GetAncestor([Win]::WindowFromPoint([Win+Point]@{ X = $x; Y = $y }), 2)
+        $top = [Win]::GetAncestor([Win]::WindowFromPoint([Win+Point]@{ X = $catX; Y = $catY }), 2)
         Check "$lang $($item[1]) is above the cats" ($top -eq $panel) $top
         [void][Win]::PostMessage($panel, 0x10, 0, 0); Wait 0.3
         if ($item[1] -ne 'about') { Click $catX $catY -Right }
@@ -230,8 +238,9 @@ foreach ($lang in 'ko', 'en', 'ja') {
 # A saved place that is off every screen.
 Set-ItemProperty $key placeX -5000; Set-ItemProperty $key placeY 9000
 Start-Neko
-$r = CatsAt; $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-Check 'comes back onto the screen' ($r.Left -ge $s.Left - 40 -and $r.Bottom -le $s.Bottom + 40) "$($r.Left), $($r.Bottom)"
+$r = CatsAt
+$left = $r.Left + $w * $seenLeft; $top = $r.Top + $h * $seenTop; $right = $r.Left + $w * $seenRight; $bottom = $r.Top + $h * $seenBottom
+Check 'comes back onto the screen' ($left -ge $s.Left - 1 -and $top -ge $s.Top - 1 -and $right -le $s.Right + 1 -and $bottom -le $s.Bottom + 1) "$left, $top to $right, $bottom on $s"
 Shot '5-off-screen-place'
 Stop-Neko
 exit $failed
