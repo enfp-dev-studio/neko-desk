@@ -27,7 +27,7 @@ struct Options {
     double speed = 1;
     int language = NK_EN;
 };
-extern Options options;
+extern Options launch;
 
 void check(HRESULT hr, const wchar_t *what); // tells the user and quits when something the app cannot do without fails
 std::wstring wide(const std::string &utf8);

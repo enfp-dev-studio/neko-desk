@@ -29,7 +29,7 @@ void Cats::start() {
     core = nk_create(GetTickCount() | 1);
     pictures->describe(core);
     nk_load_today(core, settings::get(L"day", 0), settings::get(L"dayCount", 0));
-    nk_set_rest_speed(core, options.speed);
+    nk_set_rest_speed(core, launch.speed);
     nk_set_cats(core, settings::cats());
 
     WNDCLASSW type{};
@@ -46,12 +46,12 @@ void Cats::start() {
     applySettings();
     ShowWindow(window, SW_SHOWNOACTIVATE);
 
-    if (options.script.empty()) {
+    if (launch.script.empty()) {
         RAWINPUTDEVICE keyboards{1, 6, RIDEV_INPUTSINK, window}; // where keys go down and up, whichever app is in front
         check(RegisterRawInputDevices(&keyboards, 1, sizeof keyboards) ? S_OK : HRESULT_FROM_WIN32(GetLastError()), L"Raw Input");
         watchPasswordFields(window, PRIVATE);
     } else {
-        script = nk_script(options.script.c_str());
+        script = nk_script(launch.script.c_str());
     }
     hurry = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     clock = std::thread([this] { // a thread of its own, so the cats keep moving while a menu is open
@@ -82,12 +82,12 @@ RECT Cats::content() const {
 
 void Cats::layOut() {
     double dpi;
-    POINT saved;
+    POINT last;
     NkRect c = nk_content(core);
-    if (settings::place(saved)) {
-        monitorAt(saved, MONITOR_DEFAULTTONEAREST, &dpi);
+    if (settings::place(last)) {
+        monitorAt(last, MONITOR_DEFAULTTONEAREST, &dpi);
         scale = nk_points_per_px() * kSizes[settings::size()] * dpi / 96;
-        place = keepOnScreen(saved);
+        place = keepOnScreen(last);
     } else {
         RECT work = monitorAt({0, 0}, MONITOR_DEFAULTTOPRIMARY, &dpi).rcWork;
         scale = nk_points_per_px() * kSizes[settings::size()] * dpi / 96;

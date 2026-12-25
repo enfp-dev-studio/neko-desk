@@ -45,10 +45,10 @@ public:
         GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &info);
         RECT work = info.rcWork;
         LONG w = r.right - r.left, h = r.bottom - r.top;
-        LONG x = above ? at.x - w / 2 : (work.left + work.right - w) / 2, y = above ? at.y - h - 12 : (work.top + work.bottom - h) / 2;
-        x = std::max(work.left, std::min(x, work.right - w));
-        y = std::max(work.top, std::min(y, work.bottom - h));
-        SetWindowPos(window, above ? HWND_TOPMOST : nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_SHOWWINDOW);
+        LONG left = above ? at.x - w / 2 : (work.left + work.right - w) / 2, top = above ? at.y - h - 12 : (work.top + work.bottom - h) / 2;
+        left = std::max(work.left, std::min(left, work.right - w));
+        top = std::max(work.top, std::min(top, work.bottom - h));
+        SetWindowPos(window, above ? HWND_TOPMOST : nullptr, left, top, 0, 0, SWP_NOSIZE | SWP_SHOWWINDOW);
         SetForegroundWindow(window);
         SetFocus(GetDlgItem(window, mainButton()));
     }
@@ -233,7 +233,7 @@ void showGreeting(Cats &cats) {
     greeting.fill = [](Panel &p) {
         p.label(text(NK_T_HELLO_TITLE), 18, true);
         p.label(text(NK_T_HELLO_BODY));
-        p.label(text(NK_T_ABOUT_PRIVACY), 12);
+        p.label(text(NK_T_ABOUT_PRIVACY));
         p.row({{text(NK_T_HELLO_OK), [] { DestroyWindow(greeting.window); }}});
     };
     greeting.closed = [] { settings::set(L"greeted", 1); };

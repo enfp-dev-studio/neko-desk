@@ -5,14 +5,14 @@
 #include <algorithm>
 #include <cstdio>
 
-Options options;
+Options launch;
 
 std::wstring wide(const std::string &s) {
     std::wstring out(size_t(MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), nullptr, 0)), 0);
     MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), out.data(), int(out.size()));
     return out;
 }
-std::wstring text(int id) { return wide(nk_text(options.language, id)); }
+std::wstring text(int id) { return wide(nk_text(launch.language, id)); }
 
 void check(HRESULT hr, const wchar_t *what) {
     if (SUCCEEDED(hr)) return;
@@ -130,12 +130,14 @@ void readOptions() {
         return otherwise;
     };
     std::wstring language = value(L"--lang", locale), file = value(L"--script", L"");
-    options.language = nk_language(std::string(language.begin(), language.end()).c_str());
-    options.speed = _wtof(value(L"--speed", L"1").c_str());
+    std::string code;
+    for (wchar_t c : language) code += char(c);
+    launch.language = nk_language(code.c_str());
+    launch.speed = _wtof(value(L"--speed", L"1").c_str());
     if (!file.empty()) {
         FILE *in = nullptr;
         if (_wfopen_s(&in, file.c_str(), L"rb") || !in) check(E_INVALIDARG, file.c_str());
-        for (int c; (c = fgetc(in)) != EOF;) options.script += char(c);
+        for (int c; (c = fgetc(in)) != EOF;) launch.script += char(c);
         fclose(in);
     }
 }

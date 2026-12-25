@@ -56,7 +56,8 @@ function Shot([string]$name) {
     $picture.Save((Join-Path (Resolve-Path $Out) "$name.png"))
     $g.Dispose(); $picture.Dispose()
 }
-function Cats { [Win]::FindWindow('NekoDeskCats', $null) }
+function Find([string]$type) { [Win]::FindWindow($type, [NullString]::Value) }
+function Cats { Find 'NekoDeskCats' }
 function CatsAt { $r = [Win+Rect]::new(); [void][Win]::GetWindowRect((Cats), [ref]$r); $r }
 function Start-Neko([string[]]$options = @()) {
     $script:app = $options ? (Start-Process "$folder\Neko Desk.exe" $options -PassThru) : (Start-Process "$folder\Neko Desk.exe" -PassThru)
@@ -73,7 +74,7 @@ function Click([int]$x, [int]$y, [switch]$Right) {
     [Win]::Button($Right ? 16 : 4); Wait 0.4
 }
 function Pick([int]$item) { # a line in the open menu
-    $menu = [Win]::FindWindow('#32768', $null)
+    $menu = Find '#32768'
     $r = [Win+Rect]::new()
     [void][Win]::GetMenuItemRect(0, [Win]::SendMessage($menu, 0x1E1, 0, 0), $item, [ref]$r)
     Click (($r.Left + $r.Right) / 2) (($r.Top + $r.Bottom) / 2)
@@ -100,7 +101,7 @@ Wait 1
 Start-Neko
 Check 'window' ([Win]::IsWindowVisible((Cats))) (Cats)
 Shot '1-greeting'
-$greeting = [Win]::FindWindow('NekoDeskPanel', $null)
+$greeting = Find 'NekoDeskPanel'
 Check 'greeting on the first launch' ($greeting -ne 0) $greeting
 [void][Win]::PostMessage($greeting, 0x10, 0, 0); Wait 0.5
 Check 'greeted only once' ((Saved 'greeted') -eq 1) (Saved 'greeted')
@@ -163,7 +164,7 @@ foreach ($lang in 'ko', 'en', 'ja') {
         Pick $item[0]
         Wait 1.5
         Shot "$lang-$($item[1])"
-        $panel = [Win]::FindWindow('NekoDeskPanel', $null)
+        $panel = Find 'NekoDeskPanel'
         Check "$lang $($item[1]) opens" ($panel -ne 0) $panel
         [void][Win]::PostMessage($panel, 0x10, 0, 0); Wait 0.3
         if ($item[1] -ne 'about') { Click $catX $catY -Right }

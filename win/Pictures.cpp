@@ -141,7 +141,7 @@ ComPtr<IWICBitmap> Pictures::card(int64_t count) {
         ComPtr<IDWriteTextFormat> format;
         ComPtr<IDWriteTextLayout> layout;
         check(write->CreateTextFormat(L"Segoe UI", nullptr, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size,
-                                      locale[options.language], &format), L"DirectWrite");
+                                      locale[launch.language], &format), L"DirectWrite");
         check(write->CreateTextLayout(words.c_str(), UINT32(words.size()), format.Get(), side, 400, &layout), L"DirectWrite");
         return layout;
     };
