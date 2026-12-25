@@ -90,6 +90,10 @@ enum {
 int nk_language(const char *code); // "ko-KR" -> NK_KO; anything unknown is English
 const char *nk_text(int language, int text);
 
+// The only pages the apps open, and only from the menu.
+#define NK_URL_DOWNLOADS "https://enfp-dev-studio.github.io/neko-desk/"
+#define NK_URL_PHONE_APP "https://enfp-dev-studio.github.io/neko-desk/app/?m=menu"
+
 #ifdef __cplusplus
 }
 #endif

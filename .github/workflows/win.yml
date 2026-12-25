@@ -1,0 +1,32 @@
+name: Windows
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "mac/**", "tests/mac/**", ".github/workflows/mac.yml", "build.sh"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: win-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  app:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stand-in pictures until the real ones are in
+        if: hashFiles('assets/motion.json') == ''
+        run: pip install pillow && python tests/placeholder_art.py
+      - name: Build
+        run: cmake -S win -B build/win && cmake --build build/win --config Release
+      - name: Type and click for real
+        run: ./tests/win/check.ps1 "build/win/Release/Neko Desk.exe" out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: win-run
+          path: |
+            out
+            build/win/Release/Neko Desk.exe
+          retention-days: 30

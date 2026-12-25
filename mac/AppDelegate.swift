@@ -140,6 +140,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
 enum Links {
     static let inputMonitoring = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!
-    static let downloads = URL(string: "https://enfp-dev-studio.github.io/neko-desk/")!
-    static let phoneApp = URL(string: "https://enfp-dev-studio.github.io/neko-desk/app/?m=menu")!
+    static let downloads = URL(string: NK_URL_DOWNLOADS)!
+    static let phoneApp = URL(string: NK_URL_PHONE_APP)!
 }

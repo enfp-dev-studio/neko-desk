@@ -1,13 +1,14 @@
-// Drives the running app with real key presses and clicks and measures what appears on screen.
+// Drives the running app with real key presses and clicks, and measures what a film of the screen shows.
 // Needs permission to post events and to record the screen (GitHub's macOS runners have both).
-// Usage: drive <result.json>
+// Usage: drive <result.json>        everything below, while something else films the screen
+//        drive --measure <film.mov> <result.json>   how fast and how smoothly the cats answered in that film
 //        drive --on-screen          are the cats inside a screen?
 //        drive --type <n>           n presses, a different key each time
 //        drive --click <button>     a button in the greeting; fails when it is not there
+//        drive --mouse <x> <y>      a click somewhere on the screen
 //        drive --quit
 import AppKit
-import CoreMedia
-import ScreenCaptureKit
+import AVFoundation
 
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
@@ -31,6 +32,7 @@ func key(down: Bool, again: Bool = false) {
     let event = CGEvent(keyboardEventSource: source, virtualKey: allKeys[nextKey % allKeys.count], keyDown: down)!
     event.flags = [] // no shift or command left over
     if again { event.setIntegerValueField(.keyboardEventAutorepeat, value: 1) }
+    if down, !again { Page.beat.toggle() }
     event.post(tap: .cghidEventTap)
     if !down { nextKey += 1 }
 }
@@ -102,8 +104,32 @@ func setting(_ name: String) -> Double? {
     return (CFPreferencesCopyAppValue(name as CFString, "com.enfpdev.nekodesk" as CFString) as? NSNumber)?.doubleValue
 }
 
-/// Something plain behind the cats: typing changes nothing here, so whatever moves is the cats. Clicks are counted.
+/// Something plain behind the cats: typing changes nothing here but two squares that tell the film what is going on.
 final class Page: NSView {
+    enum Part: Int, CaseIterable { case rest, single, slow, brisk, fast, password, over }
+    static let colours: [Part: (Int, Int, Int)] = [.rest: (128, 128, 128), .single: (255, 0, 0), .slow: (0, 255, 0), .brisk: (0, 0, 255),
+                                                   .fast: (255, 255, 0), .password: (255, 0, 255), .over: (0, 255, 255)]
+    static var beat = false { didSet { show(beatMark, beat ? (255, 255, 255) : (0, 0, 0)) } } // turns with every key press
+    static var part = Part.rest { didSet { show(partMark, colours[part]!) } }
+    private static let beatMark = CALayer(), partMark = CALayer()
+    static let markSide: CGFloat = 40
+
+    private static func show(_ mark: CALayer, _ c: (Int, Int, Int)) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        mark.backgroundColor = CGColor(srgbRed: CGFloat(c.0) / 255, green: CGFloat(c.1) / 255, blue: CGFloat(c.2) / 255, alpha: 1)
+        CATransaction.commit()
+        CATransaction.flush()
+    }
+    func addMarks() {
+        wantsLayer = true
+        for (i, mark) in [Page.beatMark, Page.partMark].enumerated() {
+            mark.frame = CGRect(x: 40 + CGFloat(i) * Page.markSide, y: 100, width: Page.markSide, height: Page.markSide)
+            layer!.addSublayer(mark)
+        }
+        Page.beat = false
+        Page.part = .rest
+    }
     override var acceptsFirstResponder: Bool { true }
     override func keyDown(with event: NSEvent) {}
 }
@@ -115,61 +141,91 @@ final class Backdrop: NSWindow {
     }
 }
 
-/// Notes when the keyboard part of the cats' window changes.
-final class Watcher: NSObject, SCStreamOutput {
-    var changes: [Double] = [] // keyboard area looks different
-    var frames: [Double] = []  // anything looks different
-    private(set) var samples: [Int: Int] = [:] // what the recorder delivered, by SCFrameStatus
-    private var last: UInt64 = 0
-    private var lastAll: UInt64 = 0
-    private var stream: SCStream?
-    private let queue = DispatchQueue(label: "watch")
+// MARK: The film
 
-    func start(_ id: CGWindowID) async throws {
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        let window = content.windows.first { $0.windowID == id }!
-        let display = content.displays.first { $0.frame.intersects(window.frame) }!
-        let config = SCStreamConfiguration()
-        config.sourceRect = window.frame.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
-        config.width = Int(window.frame.width)
-        config.height = Int(window.frame.height)
-        config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
-        config.queueDepth = 8
-        config.showsCursor = false
-        stream = SCStream(filter: SCContentFilter(display: display, excludingWindows: []), configuration: config, delegate: nil)
-        try stream!.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
-        try await stream!.startCapture()
-    }
-    func stop() async { try? await stream?.stopCapture() }
+/// `result` holds where the cats and the squares were, in screen points from the top left.
+func measure(film: String, into result: String) async throws {
+    let url = URL(fileURLWithPath: result)
+    results = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+    failures = results["failures"] as! [String]
+    func rect(_ name: String) -> CGRect { let v = results[name] as! [Double]; return CGRect(x: v[0], y: v[1], width: v[2], height: v[3]) }
+    let cats = rect("cats at"), marks = rect("squares at"), screen = rect("screen")
+    let keyboard = CGRect(x: cats.minX, y: cats.minY + cats.height * 0.78, width: cats.width, height: cats.height * 0.16)
 
-    func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
-        let info = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]]
-        samples[info?.first?[.status] as? Int ?? -1, default: 0] += 1
-        guard let pixels = sample.imageBuffer else { return }
+    let asset = AVURLAsset(url: URL(fileURLWithPath: film))
+    let track = try await asset.loadTracks(withMediaType: .video)[0]
+    let reader = try AVAssetReader(asset: asset)
+    let output = AVAssetReaderTrackOutput(track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+    output.alwaysCopiesSampleData = false
+    reader.add(output)
+    reader.startReading()
+
+    var pressed: [(Double, Page.Part)] = [], parts: [(Double, Page.Part)] = [], keys: [Double] = [], anything: [Double] = [], frames: [Double] = []
+    var last: [UInt8] = [], lastKeys: [UInt8] = [], beat = false
+    while let sample = output.copyNextSampleBuffer() {
+        guard let pixels = sample.imageBuffer else { continue }
         let t = sample.presentationTimeStamp.seconds
         CVPixelBufferLockBaseAddress(pixels, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
-        let h = CVPixelBufferGetHeight(pixels), row = CVPixelBufferGetBytesPerRow(pixels)
+        let row = CVPixelBufferGetBytesPerRow(pixels), k = CGFloat(CVPixelBufferGetWidth(pixels)) / screen.width
         let bytes = CVPixelBufferGetBaseAddress(pixels)!.assumingMemoryBound(to: UInt8.self)
-        func hash(_ from: Int, _ to: Int) -> UInt64 {
-            var v: UInt64 = 14_695_981_039_346_656_037
-            for i in stride(from: from * row, to: to * row, by: 4) { v = (v ^ UInt64(bytes[i] >> 3)) &* 1_099_511_628_211 }
+        func colour(_ x: CGFloat) -> (Int, Int, Int) {
+            let p = Int((marks.midY * k).rounded()) * row + Int((x * k).rounded()) * 4
+            return (Int(bytes[p + 2]), Int(bytes[p + 1]), Int(bytes[p]))
+        }
+        func green(_ r: CGRect) -> [UInt8] { // every other pixel is plenty
+            var v: [UInt8] = []
+            for y in stride(from: Int(r.minY * k), to: Int(r.maxY * k), by: 2) {
+                for x in stride(from: Int(r.minX * k), to: Int(r.maxX * k), by: 2) { v.append(bytes[y * row + x * 4 + 1]) }
+            }
             return v
         }
-        let keys = hash(h * 78 / 100, h * 94 / 100), all = hash(0, h)
-        if keys != last { changes.append(t) }
-        if all != lastAll { frames.append(t) }
-        last = keys
-        lastAll = all
+        func differs(_ a: [UInt8], _ b: [UInt8]) -> Bool { // more than the film's own noise
+            a.count == b.count && zip(a, b).reduce(0) { $0 + (abs(Int($1.0) - Int($1.1)) > 24 ? 1 : 0) } > 8
+        }
+        let square = colour(marks.minX + marks.width * 0.75)
+        let near = Page.colours.min { a, b in
+            func far(_ c: (Int, Int, Int)) -> Int { abs(c.0 - square.0) + abs(c.1 - square.1) + abs(c.2 - square.2) }
+            return far(a.value) < far(b.value)
+        }!.key
+        if parts.last?.1 != near { parts.append((t, near)) }
+        if near == .over { break }
+        let isWhite = colour(marks.minX + marks.width * 0.25).1 > 128
+        if isWhite != beat { pressed.append((t, near)) }
+        beat = isWhite
+        let all = green(cats), some = green(keyboard)
+        if differs(some, lastKeys) { keys.append(t) }
+        if differs(all, last) { anything.append(t) }
+        frames.append(t)
+        last = all
+        lastKeys = some
     }
-    func changes(after t: Double) -> [Double] { queue.sync { changes.filter { $0 >= t } } }
-    func frames(from a: Double, to b: Double) -> [Double] { queue.sync { frames.filter { $0 >= a && $0 <= b } } }
-}
 
-func smoothness(_ frames: [Double], seconds: Double) -> [String: Any] {
-    let gaps = zip(frames.dropFirst(), frames).map { $0 - $1 }
-    return ["fps": (Double(frames.count) / seconds * 10).rounded() / 10, "gaps over 40 ms": gaps.filter { $0 > 0.04 }.count,
-            "longest gap ms": Int((gaps.max() ?? 0) * 1000)]
+    // From the frame a key press shows in to the frame the keyboard moves in.
+    let singles = pressed.filter { $0.1 == .single }.map(\.0)
+    let delays = singles.compactMap { t in keys.first { $0 >= t && $0 < t + 0.3 }.map { ($0 - t) * 1000 } }.sorted()
+    check("presses answered", singles.count == 20 && delays.count == 20, "\(delays.count) of \(singles.count)")
+    if !delays.isEmpty { check("delay ms (median, worst)", delays[delays.count / 2] <= 50, [Int(delays[delays.count / 2]), Int(delays.last!)]) }
+    for (i, part) in parts.enumerated() where i + 1 < parts.count {
+        let until = parts[i + 1].0, during = anything.filter { $0 >= part.0 && $0 < until }
+        switch part.1 {
+        case .slow, .brisk, .fast:
+            let filmed = frames.filter { $0 >= part.0 && $0 < until }.count, gaps = zip(during.dropFirst(), during).map { $0 - $1 }
+            results["movement, \(part.1)"] = ["film frames": filmed, "of them different": during.count, "longest gap ms": Int((gaps.max() ?? 0) * 1000)]
+            let restUntil = i + 2 < parts.count ? parts[i + 2].0 : until
+            let tail = (keys.last { $0 >= until && $0 < restUntil } ?? until) - until
+            check("still moving after \(part.1), s", tail < 0.5, (tail * 100).rounded() / 100)
+        case .password:
+            let moved = keys.filter { $0 > part.0 + 0.3 && $0 < until }.count
+            check("nothing moves for a password", moved == 0, moved)
+        default: break
+        }
+    }
+    try write(to: result)
+}
+func write(to path: String) throws {
+    results["failures"] = failures
+    try JSONSerialization.data(withJSONObject: results, options: [.prettyPrinted, .sortedKeys]).write(to: URL(fileURLWithPath: path))
 }
 
 @MainActor func run() async throws {
@@ -179,6 +235,7 @@ func smoothness(_ frames: [Double], seconds: Double) -> [String: Any] {
     backdrop.backgroundColor = NSColor(srgbRed: 0.90, green: 0.93, blue: 0.90, alpha: 1)
     let page = Page()
     backdrop.contentView = page
+    page.addMarks()
     let password = NSSecureTextField(frame: NSRect(x: 40, y: 40, width: 240, height: 24))
     page.addSubview(password)
     backdrop.makeKeyAndOrderFront(nil)
@@ -188,36 +245,28 @@ func smoothness(_ frames: [Double], seconds: Double) -> [String: Any] {
 
     let already = Int(setting("dayCount") ?? 0)
     guard let window = cats() else { check("window", false, "not found"); return }
-    check("window", true, "\(window.frame)")
-    let watcher = Watcher()
-    try await watcher.start(window.id)
+    let marks = backdrop.convertToScreen(CGRect(x: 40, y: 100, width: Page.markSide * 2, height: Page.markSide))
+    func values(_ r: CGRect) -> [Double] { [r.minX, r.minY, r.width, r.height] }
+    check("cats at", screen.contains(CGRect(x: window.frame.minX, y: 0, width: window.frame.width, height: 1)), values(window.frame))
+    results["squares at"] = values(CGRect(x: marks.minX, y: screen.height - marks.maxY, width: marks.width, height: marks.height))
+    results["screen"] = values(screen)
     await wait(1)
 
-    // From a key press to the first changed picture.
-    var delays: [Double] = [], sent = 0
+    var sent = 0
+    Page.part = .single
     for _ in 0..<20 {
         await wait(Double.random(in: 0.5...0.6))
-        let t = now()
         key(down: true)
         await wait(0.03)
         key(down: false)
         sent += 1
-        await wait(0.25)
-        if let first = watcher.changes(after: t).first { delays.append((first - t) * 1000) }
     }
-    results["recorder frames by status"] = Dictionary(uniqueKeysWithValues: watcher.samples.map { ("\($0)", $1) })
-    delays.sort()
-    check("presses answered", delays.count == 20, delays.count)
-    if !delays.isEmpty { check("delay ms (median, worst)", delays[delays.count / 2] <= 50, [Int(delays[delays.count / 2]), Int(delays.last!)]) }
-
-    for rate in [1.0, 5, 15] {
-        let from = now()
+    await wait(0.6)
+    for (part, rate) in [(Page.Part.slow, 1.0), (.brisk, 5), (.fast, 15)] {
+        Page.part = part
         sent += await type(rate, for: 6)
-        let until = now()
-        if rate > 1 { results["smooth at \(Int(rate))/s"] = smoothness(watcher.frames(from: from, to: until), seconds: until - from) }
+        Page.part = .rest
         await wait(1.2)
-        let tail = (watcher.changes(after: until).last ?? until) - until
-        check("still moving after \(Int(rate))/s, s", tail < 0.5, (tail * 100).rounded() / 100)
     }
 
     // A held key: one press, then repeats without a release.
@@ -232,10 +281,10 @@ func smoothness(_ frames: [Double], seconds: Double) -> [String: Any] {
     backdrop.makeFirstResponder(password)
     await wait(0.5)
     nextKey = 0 // letters and digits: tab would leave the field
-    let hidden = now()
+    Page.part = .password
     _ = await type(5, for: 4)
+    Page.part = .over
     check("password field is filled", password.stringValue.count >= 10, password.stringValue.count)
-    check("nothing moves for a password", watcher.changes(after: hidden + 0.3).isEmpty, watcher.changes(after: hidden + 0.3).count)
     screenshot("password")
     password.stringValue = ""
     backdrop.makeFirstResponder(page)
@@ -273,7 +322,6 @@ func smoothness(_ frames: [Double], seconds: Double) -> [String: Any] {
     await wait(5)
     check("back after full screen", cats()?.alpha == 1, cats()?.alpha ?? -1)
 
-    await watcher.stop()
     neko()?.terminate()
     await wait(1.5)
     let count = Int(setting("dayCount") ?? -1)
@@ -295,6 +343,19 @@ case "--type":
     }
     exit(0)
 case "--click": exit(clickButton(CommandLine.arguments[2]) ? 0 : 1)
+case "--mouse":
+    let at = CGPoint(x: Double(CommandLine.arguments[2])!, y: Double(CommandLine.arguments[3])!)
+    for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
+        mouse(type, at)
+        usleep(100_000)
+    }
+    exit(0)
+case "--measure":
+    Task {
+        do { try await measure(film: CommandLine.arguments[2], into: CommandLine.arguments[3]) } catch { print(error); exit(1) }
+        exit(failures.isEmpty ? 0 : 1)
+    }
+    RunLoop.main.run()
 case "--quit":
     neko()?.terminate()
     usleep(1_500_000)
@@ -309,9 +370,7 @@ default: break
 
 Task { @MainActor in
     do { try await run() } catch { check("run", false, "\(error)") }
-    results["failures"] = failures
-    let data = try! JSONSerialization.data(withJSONObject: results, options: [.prettyPrinted, .sortedKeys])
-    try! data.write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
+    try! write(to: CommandLine.arguments[1])
     exit(failures.isEmpty ? 0 : 1)
 }
 app.run()

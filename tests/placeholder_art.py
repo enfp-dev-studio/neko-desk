@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Stand-ins for the keyboard pictures, so the app builds and runs before the real ones are in the repository."""
-import json
+import json, runpy
 from pathlib import Path
 from PIL import Image, ImageDraw
 
@@ -41,8 +41,11 @@ for n in [1, 2, 3]:
             lambda d: d.rounded_rectangle((4, 148, size[0] - 5, size[1] - 5), 30, fill="#9286ce", outline="black", width=8))
     trays.append([680 - size[0] / 2, 530])
 
-for name, side in [("app-1024", 1024), ("app-16", 16), ("app-32", 32), ("tray-template", 18), ("tray-template@2x", 36)]:
+for name, side in [("app-1024", 1024), ("app-16", 16), ("app-32", 32), ("tray-template", 18), ("tray-template@2x", 36),
+                   *((f"tray-{n}", n) for n in (16, 20, 24, 32, 48))]:
     picture(f"icon/{name}.png", (side, side), lambda d: d.ellipse((side * 0.1, side * 0.1, side * 0.9, side * 0.9), fill="black"))
+
+runpy.run_path(str(assets.parent / "tools/make_ico.py"))
 
 json.dump({"scene": {"w": 1360, "h": 770}, "pt_per_px": 0.317, "seat": {"x": 680, "y": 568, "gap": 404},
            "rapid": {"within_s": 0.12, "rise": 0.16, "wait_s": 0.13}, "eyes": {"max_shut_s": 0.25, "min_gap_s": 0.45},

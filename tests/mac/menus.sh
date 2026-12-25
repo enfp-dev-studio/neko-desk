@@ -8,10 +8,10 @@ mkdir -p "$out"
 trap 'pkill -x NekoDesk' EXIT # never leave one running for the next step
 
 menu() { osascript -e "tell application \"System Events\" to tell (first process whose bundle identifier is \"com.enfpdev.nekodesk\") to $1"; }
-open_menu() { # clicking a menu waits for it to close, so let it go on its own
-    osascript -e "ignoring application responses
-tell application \"System Events\" to tell (first process whose bundle identifier is \"com.enfpdev.nekodesk\") to click menu bar item 1 of last menu bar
-end ignoring"
+open_menu() { # with the mouse, as a person would
+    local at
+    at=$(menu "get position of menu bar item 1 of last menu bar") # "1474, 0"
+    build/drive --mouse $((${at%%,*} + 10)) 12
 }
 
 for lang in ko en ja; do

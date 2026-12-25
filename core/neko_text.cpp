@@ -169,9 +169,9 @@ constexpr const char *kText[][NK_LANGUAGES] = {
      "Turn on Neko Desk in System Settings",
      "システム設定でオンにしてください"},
     // SETTINGS_BODY
-    {"개인정보 보호 및 보안 → 입력 모니터링에서 Neko Desk를 켜면 돼요.\n\n켰는데도 이 안내가 그대로면 앱을 다시 열어 주세요. 켜지 않아도 고양이들은 여기서 쉬어요.",
-     "It is under Privacy & Security → Input Monitoring.\n\nIf this message stays after you turn it on, reopen the app. Without it the cats simply rest here.",
-     "「プライバシーとセキュリティ」→「入力監視」でNeko Deskをオンにします。\n\nオンにしてもこの案内が消えないときは、アプリを開き直してください。オンにしなくても、ねこたちはここで休んでいます。"},
+    {"개인정보 보호 및 보안 → 입력 모니터링에서 Neko Desk를 켜면 돼요.\n\n켠 다음 앱을 다시 열면 고양이들이 따라 누르기 시작해요. 켜지 않으면 여기서 쉬고 있어요.",
+     "It is under Privacy & Security → Input Monitoring.\n\nTurn it on, then reopen the app and the cats start pressing along. Without it they simply rest here.",
+     "「プライバシーとセキュリティ」→「入力監視」でNeko Deskをオンにします。\n\nオンにしてからアプリを開き直すと、ねこたちがいっしょに押しはじめます。オンにしなければ、ここで休んでいます。"},
     // OPEN_SETTINGS
     {"설정 열기",
      "Open Settings",

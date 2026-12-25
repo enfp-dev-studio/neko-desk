@@ -27,9 +27,8 @@ sleep 1
 shot 3-where-to-switch-it-on
 build/drive --click "Not Now"
 sleep 1
-osascript -e 'ignoring application responses
-tell application "System Events" to tell (first process whose bundle identifier is "com.enfpdev.nekodesk") to click menu bar item 1 of last menu bar
-end ignoring'
+at=$(osascript -e 'tell application "System Events" to tell (first process whose bundle identifier is "com.enfpdev.nekodesk") to get position of menu bar item 1 of last menu bar')
+build/drive --mouse $((${at%%,*} + 10)) 12
 sleep 1.5
 shot 4-menu-while-off
 osascript -e 'tell application "System Events" to key code 53'

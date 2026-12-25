@@ -2,7 +2,7 @@ name: macOS
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md"]
+    paths-ignore: ["**.md", "win/**", "tests/win/**", ".github/workflows/win.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -40,6 +40,7 @@ jobs:
           ok=0; build/drive out/result.json || ok=$?
           screencapture -x out/end.png
           wait $film || true
+          build/drive --measure out/typing.mov out/result.json || ok=$?
           exit $ok
       - uses: actions/upload-artifact@v4
         if: always()

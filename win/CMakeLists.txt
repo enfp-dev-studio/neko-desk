@@ -1,0 +1,34 @@
+# One program file with everything inside.
+#   cmake -S win -B build/win && cmake --build build/win --config Release
+cmake_minimum_required(VERSION 3.20)
+project(NekoDesk VERSION 1.0.0 LANGUAGES CXX RC)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>") # nothing to install first
+cmake_path(GET CMAKE_CURRENT_SOURCE_DIR PARENT_PATH ROOT)
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(MOTION "${CMAKE_CURRENT_BINARY_DIR}/motion_data.h")
+add_custom_command(OUTPUT "${MOTION}" DEPENDS "${ROOT}/assets/motion.json" "${ROOT}/tools/gen_motion.py"
+    COMMAND Python3::Interpreter "${ROOT}/tools/gen_motion.py" "${ROOT}/assets/motion.json" "${MOTION}")
+
+# Every picture and sound becomes a resource: sounds/purr.wav is SOUNDS_PURR_WAV.
+file(GLOB_RECURSE FILES CONFIGURE_DEPENDS RELATIVE "${ROOT}/assets" "${ROOT}/assets/*.png" "${ROOT}/assets/*.wav")
+foreach(FILE IN LISTS FILES)
+    string(TOUPPER "${FILE}" NAME)
+    string(REGEX REPLACE "[^A-Z0-9]" "_" NAME "${NAME}")
+    string(APPEND ASSETS "${NAME} RCDATA \"${ROOT}/assets/${FILE}\"\n")
+endforeach()
+string(REPLACE "." "," VERSION_COMMAS "${PROJECT_VERSION}")
+configure_file(app.rc.in app.rc @ONLY)
+
+add_executable(NekoDesk WIN32 main.cpp Cats.cpp Panels.cpp Password.cpp Pictures.cpp Settings.cpp Sounds.cpp
+    ../core/neko.cpp ../core/keys.cpp ../core/neko_text.cpp "${MOTION}" "${CMAKE_CURRENT_BINARY_DIR}/app.rc")
+set_target_properties(NekoDesk PROPERTIES OUTPUT_NAME "Neko Desk")
+target_include_directories(NekoDesk PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_compile_definitions(NekoDesk PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00 NK_VERSION=L"${PROJECT_VERSION}")
+target_link_libraries(NekoDesk PRIVATE d2d1 dwrite dwmapi shcore windowscodecs xaudio2 uiautomationcore ole32 oleaut32 shell32 user32 gdi32 advapi32)
+if(MSVC)
+    target_compile_options(NekoDesk PRIVATE /W4 /utf-8 /permissive-)
+    target_link_options(NekoDesk PRIVATE /MANIFEST:NO) # ours is among the resources
+endif()

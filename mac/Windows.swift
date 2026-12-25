@@ -46,6 +46,7 @@ final class Hello: NSObject, NSPopoverDelegate {
         stack.widthAnchor.constraint(equalToConstant: 280 + 18 * 2).isActive = true
         let content = NSViewController()
         content.view = stack
+        content.preferredContentSize = stack.fittingSize
         popover.contentViewController = content
     }
     private func button(_ name: Int, _ action: Selector, main: Bool = false) -> NSButton {
