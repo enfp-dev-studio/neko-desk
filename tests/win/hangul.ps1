@@ -27,7 +27,13 @@ function Now { # what the key G types now, asked from another program while this
     $p.StandardOutput.ReadToEnd().Trim()
 }
 
-Install-Language ko-KR | Out-Host
+# The input method itself, without the rest of the language: Install-Language fetches speech, handwriting and more for half an hour.
+$method = "$env:windir\System32\IME\IMEKR\imkrtip.dll"
+if (-not (Test-Path $method)) {
+    $adding = Start-Job { Add-WindowsCapability -Online -Name 'Language.Basic~~~ko-KR~0.0.1.0' }
+    if (Wait-Job $adding -Timeout 480) { Receive-Job $adding | Out-Host }
+}
+if (-not (Test-Path $method)) { Write-Host '     not tried: this Windows has no Korean input method and did not get one in time'; exit 0 }
 Set-WinUserLanguageList ko-KR -Force
 Get-WinUserLanguageList | Out-Host
 

@@ -10,6 +10,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Threading;
 public static class Win {
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] public struct Point { public int X, Y; }
@@ -32,6 +33,32 @@ public static class Win {
         var i = new Input { Type = 1 };
         i.What.Key = new Key { Scan = (ushort)(scan & 0xFF), Flags = 8u | (down ? 0u : 2u) | ((scan & 0xE000) != 0 ? 1u : 0u) };
         if (SendInput(1, new[] { i }, Marshal.SizeOf<Input>()) != 1) throw new Exception("SendInput failed");
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateDesktop(string name, IntPtr device, IntPtr mode, uint flags, uint access, IntPtr security);
+    [DllImport("user32.dll")] static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
+    [DllImport("user32.dll")] static extern bool SetThreadDesktop(IntPtr desktop);
+    [DllImport("user32.dll")] static extern bool SwitchDesktop(IntPtr desktop);
+    [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr desktop);
+    // Lets a key go while another desktop is in front, as the lock screen is. False when this Windows does not let us.
+    public static bool LetGoElsewhere(int scan) {
+        IntPtr here = OpenInputDesktop(0, false, 0x100), away = CreateDesktop("NekoDeskAway", IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
+        bool went = false;
+        var thread = new Thread(() => {
+            went = SetThreadDesktop(away) && SwitchDesktop(away);
+            Thread.Sleep(100);
+            try { Press(scan, false); } catch { went = false; }
+            Thread.Sleep(100);
+            SwitchDesktop(here);
+        });
+        thread.Start(); thread.Join();
+        CloseDesktop(away); CloseDesktop(here);
+        return went;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct Bar { public int Size; public IntPtr Window; public uint Message, Edge; public Rect Place; public IntPtr State; }
+    [DllImport("shell32.dll")] static extern IntPtr SHAppBarMessage(uint message, ref Bar bar);
+    public static void HideTaskbar(bool hide) { // by itself, as in the settings of Windows
+        var bar = new Bar { Size = Marshal.SizeOf<Bar>(), Window = FindWindow("Shell_TrayWnd", null), State = (IntPtr)(hide ? 1 : 0) };
+        SHAppBarMessage(10, ref bar);
     }
     public static void Button(uint flags) {
         var i = new Input { Type = 0 };
@@ -142,9 +169,9 @@ Strike (@(0x10, 0x31, 0x26, 0x1E) * 30) 15; $sent += 120
 # How soon the keys on the screen answer, and how often the picture changes while typing.
 $r = CatsAt
 $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
-function Watch([string[]]$what) { # the keys of the cats; our own window keeps working meanwhile
+function Watch([string[]]$what, [switch]$Whole) { # the keys of the cats, or all there is; our own window keeps working meanwhile
     $info = [System.Diagnostics.ProcessStartInfo]@{ FileName = $watcher; RedirectStandardOutput = $true; CreateNoWindow = $true }
-    @($r.Left, ($r.Top + [int]($h * $keysTop)), $w, [int]($h * ($keysBottom - $keysTop))) + $what | ForEach-Object { $info.ArgumentList.Add("$_") }
+    ($Whole ? @($r.Left, $r.Top, $w, $h) : @($r.Left, ($r.Top + [int]($h * $keysTop)), $w, [int]($h * ($keysBottom - $keysTop)))) + $what | ForEach-Object { $info.ArgumentList.Add("$_") }
     $p = [System.Diagnostics.Process]::Start($info)
     $said = $p.StandardOutput.ReadToEndAsync()
     while (-not $p.HasExited) { Wait 0.05 }
@@ -161,8 +188,34 @@ foreach ($rate in 1, 5, 15) {
     $pressed, $last, $changes = Watch (@('typing', $rate, 5) + $scans); $sent += $pressed; $changes = @($changes)
     $gap = 0; for ($i = 1; $i -lt $changes.Count; $i++) { $gap = [Math]::Max($gap, $changes[$i] - $changes[$i - 1]) }
     Write-Host "     typing $rate a second: $([int]($changes.Count / 5)) different pictures a second, longest pause $([int]$gap) ms"
+    Check "the keys change at least once for each press, $rate a second" ($pressed -and $changes.Count -ge $pressed) "$($changes.Count) for $pressed"
     Check "still again within half a second of the last of $rate a second" ($changes[-1] - $last -le 500) "$([int]($changes[-1] - $last)) ms"
 }
+$pressed, $last, $changes = Watch (@('typing', 15, 5) + $scans) -Whole; $sent += $pressed
+$whole = @($changes | Where-Object { $_ -ge 1000 -and $_ -lt 5000 }) # the whole cat moves all the time by then
+Write-Host "     all of the cat, typing 15 a second: $([int]($whole.Count / 4)) different pictures a second"
+
+# A key that comes up where no app is told, as on the lock screen.
+function KeysNow {
+    $picture = [System.Drawing.Bitmap]::new($w, [int]($h * ($keysBottom - $keysTop)))
+    $g = [System.Drawing.Graphics]::FromImage($picture)
+    $g.CopyFromScreen($r.Left, $r.Top + [int]($h * $keysTop), 0, 0, $picture.Size)
+    $bytes = [System.IO.MemoryStream]::new()
+    $picture.Save($bytes, [System.Drawing.Imaging.ImageFormat]::Bmp)
+    $g.Dispose(); $picture.Dispose()
+    [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bytes.ToArray()))
+}
+Wait 3 # it sits by then
+$resting = KeysNow
+[Win]::Press(0x1E, $true); $sent++; Wait 0.25
+$pressing = KeysNow
+if ([Win]::LetGoElsewhere(0x1E)) {
+    Wait 0.4
+    Write-Host "     right after coming back it is $((KeysNow) -eq $pressing ? 'still down: nobody told' : 'up')"
+    Wait 3
+    Check 'a key let go on another desktop comes up' ($pressing -ne $resting -and (KeysNow) -eq $resting) "down looked different: $($pressing -ne $resting)"
+} else { [Win]::Press(0x1E, $false); Write-Host '     another desktop: not tried, it did not open' }
+$form.Activate(); $plain.Select(); Wait 0.5
 
 $secret.Select(); Wait 1
 Strike @(0x02..0x0B) 6
@@ -210,6 +263,10 @@ Check 'hidden over full screen' (-not [Win]::IsWindowVisible((Cats))) ([Win]::Is
 $form.FormBorderStyle = 'Sizable'; $form.WindowState = 'Normal'; Wait 2.5
 Check 'back after full screen' ([Win]::IsWindowVisible((Cats))) ([Win]::IsWindowVisible((Cats)))
 $form.WindowState = 'Maximized'
+[Win]::HideTaskbar($true); $form.WindowState = 'Normal'; $form.WindowState = 'Maximized'; $form.Activate(); Wait 2.5
+$all = [System.Windows.Forms.Screen]::PrimaryScreen
+Check 'stays over a large window with the taskbar out of its way' ([Win]::IsWindowVisible((Cats))) "$($form.Bounds) on $($all.Bounds), $($all.WorkingArea) of it free"
+[Win]::HideTaskbar($false); Wait 1
 Stop-Neko
 Remove-ItemProperty $key clickThrough, sound
 
@@ -237,10 +294,13 @@ foreach ($lang in 'ko', 'en', 'ja') {
 
 # A saved place that is off every screen.
 Set-ItemProperty $key placeX -5000; Set-ItemProperty $key placeY 9000
+$before = Saved 'dayCount'
 Start-Neko
+$form.Activate(); $plain.Select(); Strike @(0x1E, 0x1F) 5
 $r = CatsAt
 $left = $r.Left + $w * $seenLeft; $top = $r.Top + $h * $seenTop; $right = $r.Left + $w * $seenRight; $bottom = $r.Top + $h * $seenBottom
 Check 'comes back onto the screen' ($left -ge $s.Left - 1 -and $top -ge $s.Top - 1 -and $right -le $s.Right + 1 -and $bottom -le $s.Bottom + 1) "$left, $top to $right, $bottom on $s"
 Shot '5-off-screen-place'
 Stop-Neko
+Check 'counts right from the start, next to a password' ((Saved 'dayCount') - $before -eq 2) "$before, then $(Saved 'dayCount')"
 exit $failed

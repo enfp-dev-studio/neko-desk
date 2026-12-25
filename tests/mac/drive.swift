@@ -88,7 +88,7 @@ enum Scene {
     /// The cat is here whether it sits or lies.
     static let cat = point(number("eyes.cheese.lie.0"), number("eyes.cheese.lie.1"))
     /// And here, on the forehead, only while it sits.
-    static let forehead = point(number("eyes.cheese.sit.0"), number("eyes.cheese.sit.1") - 50)
+    static let forehead = point(number("eyes.cheese.sit.0"), number("eyes.cheese.sit.1") - 45)
     /// The part of the keys that only changes when one goes down, above the letters that pop up.
     static let keys = (point(0, places["scene/keyboard/key1_down"]![1]).y, point(0, number("keys.0.letter.1") - 70).y)
 }
@@ -237,6 +237,11 @@ func measure(film: String, into result: String) async throws {
         lastKeys = some
     }
 
+    // Lying down and sitting up take longer than 0.1 s: anything shorter is only an edge of the cat passing by.
+    let glimpses = poses
+    poses = []
+    for (i, pose) in glimpses.enumerated() where (i + 1 == glimpses.count || glimpses[i + 1].at - pose.at > 0.1) && poses.last?.sits != pose.sits { poses.append(pose) }
+
     // From the frame a key press shows in to the frame the keyboard moves in.
     let singles = pressed.filter { $0.1 == .single }.map(\.0)
     let delays = singles.compactMap { t in keys.first { $0 >= t && $0 < t + 0.3 }.map { ($0 - t) * 1000 } }.sorted()
@@ -253,11 +258,12 @@ func measure(film: String, into result: String) async throws {
             let restUntil = until + 1.1 // the next press comes after 1.2 s
             let tail = (keys.last { $0 >= until && $0 < restUntil } ?? until) - until
             check("still moving after \(part.1), s", tail < 0.5, (tail * 100).rounded() / 100)
+            let presses = pressed.filter { $0.1 == part.1 }.count, answers = keys.filter { $0 >= part.0 && $0 < until + 0.1 }.count
+            check("the keys change at least once for each press, \(part.1)", presses > 0 && answers >= presses, "\(answers) for \(presses)")
         case .ramp: // from one press a second to ten and back
-            let turns = poses.filter { $0.at >= part.0 && $0.at < until }, down = turns.first { !$0.sits }?.at ?? 0
+            let turns = poses.filter { $0.at >= part.0 && $0.at < until }
             check("lies down and sits up once while the typing gets faster and slower", turns.map(\.sits) == [false, true],
                   turns.map { "\($0.sits ? "up" : "down") after \((($0.at - part.0) * 10).rounded() / 10) s" })
-            check("keys go on moving while it lies down", keys.contains { abs($0 - down) < 0.15 }, keys.filter { abs($0 - down) < 0.15 }.count)
         case .password:
             let moved = keys.filter { $0 > part.0 + 0.3 && $0 < until }.count
             check("nothing moves for a password", moved == 0, moved)

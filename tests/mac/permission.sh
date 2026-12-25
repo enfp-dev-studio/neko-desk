@@ -73,10 +73,10 @@ tests/mac/input-monitoring.sh off
 sleep 3
 build/drive --type 6
 shot 7-switched-off-while-running
-build/drive --quit
+before=$(counted) # until it is opened again, macOS may go on telling it
 start
 build/drive --type 6
-before=$(counted)
+expect "counted while switched off" "$(($(counted) - before))" 0
 start
 tests/mac/input-monitoring.sh on
 sleep 1

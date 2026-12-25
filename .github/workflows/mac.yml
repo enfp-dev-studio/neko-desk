@@ -1,22 +1,21 @@
 name: macOS
+# Only when asked for: GitHub often has no Mac to spare, and then calls the run a failure.
 on:
-  push:
-    branches: [main]
-    paths-ignore: ["**.md", "site/**", "tools/make_site.py", "win/**", "tests/win/**", ".github/workflows/win.yml"]
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Which Mac
+        type: choice
+        options: [macos-15-intel, macos-latest] # Intel, Apple silicon
 permissions:
   contents: read
 concurrency:
-  group: mac-${{ github.ref }}
+  group: mac-${{ inputs.mac }}
   cancel-in-progress: true
 jobs:
   app:
-    strategy:
-      fail-fast: false
-      matrix:
-        mac: [macos-15-intel, macos-latest] # Intel and Apple silicon
-    runs-on: ${{ matrix.mac }}
-    timeout-minutes: 10
+    runs-on: ${{ inputs.mac }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Stand-in pictures until the real ones are in
@@ -46,28 +45,16 @@ jobs:
           wait $film || true
           build/drive --measure out/typing.mov out/result.json || ok=$?
           exit $ok
-      - uses: actions/upload-artifact@v4
+      - name: Menus and windows in three languages, as on the first launch
         if: always()
-        with:
-          name: mac-run-${{ matrix.mac }}
-          path: out
-          retention-days: 30
-  menus:
-    runs-on: macos-15-intel
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - name: Stand-in pictures until the real ones are in
-        if: hashFiles('assets/motion.json') == ''
-        run: pip3 install --break-system-packages pillow && python3 tests/placeholder_art.py
-      - name: Build
-        run: ./build.sh && swiftc -O tests/mac/drive.swift -o build/drive
-      - name: Menus and windows in three languages
-        run: ./tests/mac/input-monitoring.sh on && ./tests/mac/menus.sh out
+        run: |
+          build/drive --quit
+          defaults delete com.enfpdev.nekodesk
+          tests/mac/input-monitoring.sh on
+          ./tests/mac/menus.sh out
       - name: Film a quick nap
         if: always()
         run: |
-          mkdir -p out
           "build/Neko Desk.app/Contents/MacOS/NekoDesk" --script tests/demo.txt --speed 20 -greeted YES &
           app=$!
           sleep 1
@@ -76,6 +63,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mac-menus
+          name: mac-run-${{ inputs.mac }}
           path: out
           retention-days: 30

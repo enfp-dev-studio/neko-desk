@@ -37,11 +37,11 @@ jobs:
             out
             build/win/Release/Neko Desk.exe
           retention-days: 30
-  # Adding Korean to Windows takes minutes, so only when asked for.
+  # Changes the language of this Windows, and may have to fetch it first, so only when asked for.
   hangul:
     if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Build
