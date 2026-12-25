@@ -378,10 +378,14 @@ struct NekoCore {
         pressed.push_back(p);
     }
     void releaseKeys() { held.fill(0); }
+    void forgetPressed() {
+        std::fill(pressed.begin(), pressed.end(), Pressed{}); // what they show, too
+        pressed.clear();
+    }
     void setPrivate(bool on) {
         if (on == isPrivate) return;
         isPrivate = on;
-        pressed.clear();
+        forgetPressed();
         letters.fill({});
         releaseKeys();
         for (Cat &c : cats) {
@@ -420,7 +424,7 @@ struct NekoCore {
                 c.coming.push_back({now + c.rank * kFrame, p.key});
             }
         }
-        pressed.clear();
+        forgetPressed();
     }
     void clicked() {
         if (!isPrivate) {
@@ -503,7 +507,7 @@ struct NekoCore {
     }
     bool happy(const Cat &c) const {
         if (isPrivate) return false;
-        return now < c.happyUntil || (c.pose == LIE && !c.asleep() && now - c.turned > 0.9 && lately >= kSlow * kLately);
+        return now < c.happyUntil || (c.pose == LIE && !c.asleep() && now - c.turned > 0.9 && now - lastDown < 1);
     }
     /// How far the face turns towards the pointer.
     Vec lookAt(int b) const {
@@ -544,7 +548,7 @@ struct NekoCore {
         while (!recent.empty() && now - recent.front() > 5) recent.pop_front();
         lately = 0;
         for (double at : recent) lately += now - at < kLately;
-        if (!isPrivate) judge(); // eyes stay shut at a password, and the pictures on the way have them open
+        if (!isPrivate) judge();
 
         bool moving = false;
         for (int b = 0; b < NK_BREEDS; b++) {
@@ -627,11 +631,11 @@ struct NekoCore {
         part(library().keyboard, square, NK_HIT_KEYBOARD);
         for (int k = 0; k < KEYS; k++) part(library().keys[k][isDown(c.keys[k])], square, NK_HIT_KEYBOARD);
 
-        // The picture that is nearest to where the head is, moved the rest of the way.
+        // The picture that is nearest to where the head is, moved the rest of the way. Those between have open eyes: not at a password.
         auto all = heights(b);
         int look = SITTING;
         for (int i = 1; i < LOOKS; i++)
-            if (std::fabs(all[size_t(i)] - c.height) < std::fabs(all[size_t(look)] - c.height)) look = i;
+            if (!(isPrivate && i < LYING) && std::fabs(all[size_t(i)] - c.height) < std::fabs(all[size_t(look)] - c.height)) look = i;
         const Eyes &are = motion::eyes[b][look];
         Eyes want = eyesAt(b, c.height);
         float t = float(now - c.since), breath = std::sin(float(std::fmod(now, 2 * kPi / 2.2)) * 2.2f);

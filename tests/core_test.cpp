@@ -88,6 +88,19 @@ struct Desk {
             if (t >= next - 1e-6) tap(int(typed++ * 2 % 3)), next = std::max(t, next) + 1 / perSecond;
     }
     double next = 0; // press
+    Vec eyes(int b = NK_CHEESE) { // wherever the picture of the moment has them
+        static const char *cats[] = {"cheese", "russian", "ragdoll"}, *looks[] = {"sit/body", "down1", "down2", "lie/body", "asleep"};
+        for (int i = 0; i < 5; i++) {
+            const Eyes e = motion::eyes[b][i];
+            std::string path = std::string("scene/") + cats[b] + "/" + looks[i] + ".png";
+            for (auto &s : all()) {
+                if (s.image < 0 || path != nk_image_path(s.image)) continue;
+                float u = e.x - placed(path).x, v = e.y - placed(path).y;
+                if (v >= s.from && v < s.to) return {s.a * u + s.c * v + s.tx, s.b * u + s.d * v + s.ty};
+            }
+        }
+        return {-1, -1};
+    }
     std::string letters() { // up at the moment, from the left
         std::string words;
         for (auto &s : all())
@@ -208,19 +221,7 @@ static void changesWithoutAJump() {
     Desk d;
     nk_set_cats(d.core, 1);
     d.step();
-    auto head = [&] { // the eyes, wherever the picture of the moment has them
-        const char *looks[] = {"sit/body", "down1", "down2", "lie/body", "asleep"};
-        for (int i = 0; i < 5; i++) {
-            const Eyes l = motion::eyes[NK_CHEESE][i];
-            std::string path = std::string("scene/cheese/") + looks[i] + ".png";
-            for (auto &s : d.all()) {
-                if (s.image < 0 || path != nk_image_path(s.image)) continue;
-                float v = l.y - d.placed(path).y;
-                if (v >= s.from && v < s.to) return s.b * (l.x - d.placed(path).x) + s.d * v + s.ty;
-            }
-        }
-        return -1.f;
-    };
+    auto head = [&] { return d.eyes().y; };
     float last = head(), first = last, before = 0;
     std::string looks = d.look();
     bool pressed = false;
@@ -250,9 +251,10 @@ static void changesWithoutAJump() {
     d.type(8, 1), d.rest(1.9);
     while (d.look() != "down1") d.step();
     last = head();
-    for (int i = 0; i < 60; i++) {
-        if (i % 6 == 0) d.tap(0);
+    for (int i = 0; i < 90; i++) {
+        if (i % 12 == 0) d.tap(0);
         d.step();
+        if (i % 12 == 0) CHECK(d.keys()[0] == 'v'); // the key answers at once, whatever the cat is doing
         CHECK(std::fabs(head() - last) < 13);
         last = head();
     }
@@ -280,6 +282,37 @@ static void changesWithoutAJump() {
         d.step();
         CHECK(std::fabs(head() - last) < 5);
         last = head();
+    }
+}
+static void nobodyJumpsAside() {
+    Desk d;
+    Vec last[NK_BREEDS];
+    for (int b = 0; b < NK_BREEDS; b++) last[b] = d.eyes(b);
+    for (int i = 0; i < 400; i++) { // all three lie down, sit up and begin to lie down again
+        if (i < 60 ? i % 7 == 0 : i > 220 && i % 7 == 0) d.tap(0);
+        d.step();
+        for (int b = 0; b < NK_BREEDS; b++) {
+            Vec now = d.eyes(b);
+            CHECK(std::fabs(now.x - last[b].x) < 9 && std::fabs(now.y - last[b].y) < 15);
+            last[b] = now;
+        }
+    }
+}
+static void keepsItsFaceAtOneSpeed() {
+    for (double rate : {2., 2.2, 2.4, 3., 5.}) { // it lies down for fast typing, which then goes on like this
+        Desk d;
+        nk_set_cats(d.core, 1);
+        d.type(8, 2);
+        int changes = 0;
+        bool smiled = d.shows("scene/cheese/lie/mouth_joy.png");
+        for (int i = 0; i < 100; i++) {
+            d.type(rate, 0.1);
+            if (d.look() != "lie/body") break;
+            bool smiles = d.shows("scene/cheese/lie/mouth_joy.png");
+            changes += smiles != smiled;
+            smiled = smiles;
+        }
+        CHECK(changes <= 1);
     }
 }
 static void rowsMeet() {
@@ -504,6 +537,56 @@ static void passwordsMoveNothing() {
     d.rest(3);
     CHECK(d.look() == "lie/body" || d.look() == "asleep" || d.look() == "sit/body");
 }
+static void passwordsShutEveryEye() {
+    auto open = [](Desk &d) {
+        for (auto &s : d.all())
+            for (const char *name : {"/eyes_open", "/eyes_joy", "/down1", "/down2"})
+                if (s.image >= 0 && std::strstr(nk_image_path(s.image), name)) return true;
+        return false;
+    };
+    // Whatever the three are doing at the moment: about to lie down, on the way, just lying, about to sit up, on the way.
+    for (int later = 0; later < 200; later += 3) {
+        Desk d;
+        for (int i = 0; i < 34; i++) i % 8 ? d.step() : (d.tap(0), d.step()); // just enough for the first of them
+        for (int i = 0; i < later; i++) d.step();
+        Vec last[NK_BREEDS];
+        for (int b = 0; b < NK_BREEDS; b++) last[b] = d.eyes(b);
+        nk_set_private(d.core, 1);
+        for (int i = 0; i < 60; i++) {
+            d.step();
+            CHECK(!open(d));
+            for (int b = 0; b < NK_BREEDS; b++) {
+                CHECK(std::fabs(d.eyes(b).y - last[b].y) < 15);
+                last[b] = d.eyes(b);
+            }
+        }
+        d.rest(5);
+        nk_set_private(d.core, 0);
+        std::string looks;
+        for (int i = 0; i < 90; i++) {
+            d.step();
+            if (looks.substr(looks.rfind(' ') + 1) != d.look()) looks += " " + d.look();
+        }
+        CHECK(looks == " sit/body" || looks == " lie/body down2 down1 sit/body"); // nobody lies down for what was typed before
+    }
+    // Presses on their way to the neighbours, and keys that are let go meanwhile.
+    Desk d;
+    auto down = [&] {
+        int n = 0;
+        for (int k = 1; k <= 3; k++) n += d.times("scene/keyboard/key" + std::to_string(k) + "_down.png");
+        return n;
+    };
+    d.down(0), d.step();
+    CHECK(down() == 1);
+    nk_set_private(d.core, 1);
+    d.step(), d.step();
+    CHECK(down() == 1); // no other key goes down
+    d.up(0), d.rest(1);
+    CHECK(down() == 0);
+    nk_set_private(d.core, 0);
+    d.tap(0), d.rest(1);
+    CHECK(down() == 0);
+}
 static void lettersPopUpAndAreGone() {
     Desk d;
     d.tap(1, "ㅎ"), d.step();
@@ -617,6 +700,9 @@ int main() {
     liesDownForFastTyping();
     changesWithoutAJump();
     rowsMeet();
+    nobodyJumpsAside();
+    keepsItsFaceAtOneSpeed();
+    passwordsShutEveryEye();
     clickTapsOnce();
     neighboursFollowAFrameApart();
     onlyTheBodyMovesAndSoonStops();
