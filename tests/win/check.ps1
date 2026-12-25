@@ -3,8 +3,12 @@
 param([string]$Program, [string]$Out)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-Add-Type -ReferencedAssemblies System.Drawing, System.Drawing.Primitives @'
+Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives @'
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 public static class Win {
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; }
@@ -34,6 +38,59 @@ public static class Win {
         i.What.Mouse = new Mouse { Flags = flags };
         SendInput(1, new[] { i }, Marshal.SizeOf<Input>());
     }
+}
+/// Watches a part of the screen as fast as it can.
+public sealed class Watch : IDisposable {
+    readonly Rectangle area;
+    readonly Bitmap picture;
+    readonly Graphics graphics;
+    int[] last, now;
+    public Watch(int x, int y, int w, int h) {
+        area = new Rectangle(x, y, w, h);
+        picture = new Bitmap(w, h, PixelFormat.Format32bppRgb);
+        graphics = Graphics.FromImage(picture);
+        last = new int[w * h];
+        now = new int[w * h];
+        Changed();
+    }
+    public void Dispose() { graphics.Dispose(); picture.Dispose(); }
+    /// Looks once: has anything changed since the last look?
+    public bool Changed() {
+        graphics.CopyFromScreen(area.Location, Point.Empty, area.Size);
+        var bits = picture.LockBits(new Rectangle(Point.Empty, area.Size), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+        Marshal.Copy(bits.Scan0, now, 0, now.Length);
+        picture.UnlockBits(bits);
+        bool changed = !now.AsSpan().SequenceEqual(last);
+        (now, last) = (last, now);
+        return changed;
+    }
+    /// Milliseconds from sending a key press to the first change on the screen; -1 when nothing changes.
+    public double Answer(int scan) {
+        Changed();
+        var clock = Stopwatch.StartNew();
+        Win.Press(scan, true);
+        double at = -1;
+        while (at < 0 && clock.ElapsedMilliseconds < 300) if (Changed()) at = clock.Elapsed.TotalMilliseconds;
+        Win.Press(scan, false);
+        return at;
+    }
+    /// Types for some seconds and tells when the screen changed, in milliseconds.
+    public double[] Typing(int[] scans, double perSecond, double seconds) {
+        var clock = Stopwatch.StartNew();
+        var changes = new List<double>();
+        int sent = 0;
+        bool down = false;
+        while (clock.Elapsed.TotalSeconds < seconds) {
+            double beat = clock.Elapsed.TotalSeconds * perSecond;
+            if (!down && beat >= sent) { Win.Press(scans[sent % scans.Length], true); down = true; }
+            if (down && beat >= sent + 0.45) { Win.Press(scans[sent++ % scans.Length], false); down = false; }
+            if (Changed()) changes.Add(clock.Elapsed.TotalMilliseconds);
+        }
+        if (down) Win.Press(scans[sent++ % scans.Length], false);
+        Sent = sent;
+        return changes.ToArray();
+    }
+    public int Sent;
 }
 '@
 [void][Win]::SetProcessDPIAware()
@@ -119,6 +176,26 @@ $sent = $all.Count + $more.Count
 [Win]::Press(0x1E, $false); $sent++
 Strike (@(0x10, 0x31, 0x26, 0x1E) * 30) 15; $sent += 120
 
+# How soon the keys on the screen answer, and how often the picture changes while typing.
+$r = CatsAt
+$w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
+$watch = [Watch]::new($r.Left, $r.Top + [int]($h * 0.78), $w, [int]($h * 0.16))
+Wait 2
+$delays = foreach ($scan in @(0x10, 0x31, 0x26, 0x1E) * 5) { $watch.Answer($scan); Wait 0.55 }
+$sent += 20
+$answered = @($delays | Where-Object { $_ -ge 0 } | Sort-Object)
+Check 'presses answered' ($answered.Count -eq 20) "$($answered.Count) of 20"
+if ($answered) { Check 'delay ms (median, worst)' ($answered[[int]($answered.Count / 2)] -le 50) "$([int]$answered[[int]($answered.Count / 2)]), $([int]$answered[-1])" }
+foreach ($rate in 1, 5, 15) {
+    $changes = $watch.Typing(@(0x10, 0x31, 0x26, 0x1E), $rate, 5); $sent += $watch.Sent
+    $gap = 0; for ($i = 1; $i -lt $changes.Count; $i++) { $gap = [Math]::Max($gap, $changes[$i] - $changes[$i - 1]) }
+    Write-Host "     typing $rate a second: $([int]($changes.Count / 5)) different pictures a second, longest pause $([int]$gap) ms"
+    Wait 0.5
+    [void]$watch.Changed(); Wait 0.3
+    Check "still again half a second after $rate a second" (-not $watch.Changed()) ''
+}
+$watch.Dispose()
+
 $secret.Select(); Wait 1
 Strike @(0x02..0x0B) 6
 Shot '3-password'
@@ -129,8 +206,6 @@ Wait 11 # saved every ten seconds
 Check "presses counted, all but the password ($sent)" ((Saved 'dayCount') -eq $sent) (Saved 'dayCount')
 
 # Mouse: through the empty corner, not through a cat; dragging; the menu.
-$r = CatsAt
-$w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
 $catX = $r.Left + [int]($w * 0.216); $catY = $r.Top + [int]($h * 0.66)
 $clicks = 0; Click ($r.Left + 6) ($r.Top + 6)
 Check 'click passes through empty space' ($clicks -eq 1) $clicks
