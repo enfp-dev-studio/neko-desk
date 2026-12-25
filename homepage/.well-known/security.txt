@@ -1,4 +1,0 @@
-Contact: https://github.com/chanke17/KuroCat/security/advisories/new
-Policy: https://kurocat.cc/security/
-Canonical: https://kurocat.cc/.well-known/security.txt
-Preferred-Languages: zh-CN, en
