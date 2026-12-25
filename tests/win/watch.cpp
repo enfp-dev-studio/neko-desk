@@ -1,8 +1,9 @@
-// Watches a part of the screen frame by frame through desktop duplication, which tells when Windows showed each one.
-//   watch.exe <left> <top> <width> <height> answers <scan code>...
+// Watches parts of the screen frame by frame through desktop duplication, which tells when Windows showed each one.
+// The parts are given as <left>,<top>,<width>,<height> with a ; between them.
+//   watch.exe <parts> answers <scan code>...
 //     presses the keys one by one, and prints the milliseconds to the first change after each; -1 for none
-//   watch.exe <left> <top> <width> <height> typing <presses a second> <seconds> <scan code>...
-//     prints how many keys were pressed, when the last one was, and then when the part changed until a second after that
+//   watch.exe <parts> typing <presses a second> <seconds> <scan code>...
+//     prints how many keys were pressed, when the last one was, and then when the parts changed until a second after that
 #define NOMINMAX
 #include <windows.h>
 
@@ -46,10 +47,11 @@ struct Screen {
     ComPtr<ID3D11DeviceContext> context;
     ComPtr<IDXGIOutputDuplication> copies;
     ComPtr<ID3D11Texture2D> part;
-    D3D11_BOX box;
+    std::vector<RECT> parts;
+    D3D11_BOX box{UINT_MAX, UINT_MAX, 0, 0, 0, 1}; // around all of them
     std::vector<BYTE> last, fresh;
 
-    explicit Screen(RECT r) : box{UINT(std::max(r.left, 0L)), UINT(std::max(r.top, 0L)), 0, UINT(r.right), UINT(r.bottom), 1} {
+    explicit Screen(const char *places) {
         ComPtr<IDXGIFactory1> factory;
         ComPtr<IDXGIAdapter1> adapter;
         ComPtr<IDXGIOutput> output;
@@ -62,8 +64,14 @@ struct Screen {
         check(screen->DuplicateOutput(device.Get(), &copies), "desktop duplication");
         DXGI_OUTDUPL_DESC whole; // the window of the cats may reach over the edge of the screen, copying may not
         copies->GetDesc(&whole);
-        box.right = std::min(box.right, whole.ModeDesc.Width);
-        box.bottom = std::min(box.bottom, whole.ModeDesc.Height);
+        long x, y, w, h;
+        for (const char *at = places; at && std::sscanf(at, "%ld,%ld,%ld,%ld", &x, &y, &w, &h) == 4; at = std::strchr(at, ';'), at = at ? at + 1 : at) {
+            RECT r{std::max(x, 0L), std::max(y, 0L), std::min(x + w, long(whole.ModeDesc.Width)), std::min(y + h, long(whole.ModeDesc.Height))};
+            parts.push_back(r);
+            box.left = std::min(box.left, UINT(r.left)), box.top = std::min(box.top, UINT(r.top));
+            box.right = std::max(box.right, UINT(r.right)), box.bottom = std::max(box.bottom, UINT(r.bottom));
+        }
+        check(parts.empty() ? E_INVALIDARG : S_OK, "the parts");
         D3D11_TEXTURE2D_DESC about{};
         about.Width = box.right - box.left;
         about.Height = box.bottom - box.top;
@@ -72,10 +80,8 @@ struct Screen {
         about.Usage = D3D11_USAGE_STAGING;
         about.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
         check(device->CreateTexture2D(&about, nullptr, &part), "a place for the copy");
-        last.resize(size_t(about.Width) * about.Height * 4);
-        fresh.resize(last.size());
     }
-    /// Waits a little for the next frame. When the part looks different in it, tells when it was shown; otherwise 0.
+    /// Waits a little for the next frame. When a part looks different in it, tells when it was shown; otherwise 0.
     double changed() {
         DXGI_OUTDUPL_FRAME_INFO info;
         ComPtr<IDXGIResource> frame;
@@ -87,8 +93,12 @@ struct Screen {
         context->CopySubresourceRegion(part.Get(), 0, 0, 0, 0, picture.Get(), 0, &box);
         D3D11_MAPPED_SUBRESOURCE bits;
         check(context->Map(part.Get(), 0, D3D11_MAP_READ, 0, &bits), "reading the copy");
-        size_t row = size_t(box.right - box.left) * 4;
-        for (size_t y = 0; y < box.bottom - box.top; y++) std::memcpy(&fresh[y * row], static_cast<BYTE *>(bits.pData) + y * bits.RowPitch, row);
+        fresh.clear();
+        for (const RECT &r : parts)
+            for (LONG y = r.top; y < r.bottom; y++) {
+                const BYTE *row = static_cast<BYTE *>(bits.pData) + size_t(y - LONG(box.top)) * bits.RowPitch;
+                fresh.insert(fresh.end(), row + size_t(r.left - LONG(box.left)) * 4, row + size_t(r.right - LONG(box.left)) * 4);
+            }
         context->Unmap(part.Get(), 0);
         copies->ReleaseFrame();
         bool different = fresh != last;
@@ -99,14 +109,14 @@ struct Screen {
 } // namespace
 
 int main(int count, char **words) {
-    if (count < 7) return 2;
+    if (count < 4) return 2;
     SetProcessDPIAware();
     auto number = [&](int i) { return std::strtol(words[i], nullptr, 0); };
-    Screen screen({number(1), number(2), number(1) + number(3), number(2) + number(4)});
+    Screen screen(words[1]);
     auto look = [&](double until) { while (now() < until) screen.changed(); };
     look(now() + 0.5);
-    if (!std::strcmp(words[5], "answers")) {
-        for (int i = 6; i < count; i++) {
+    if (!std::strcmp(words[2], "answers")) {
+        for (int i = 3; i < count; i++) {
             double start = now(), shown = 0;
             press(number(i), true);
             while (shown <= start && now() < start + 0.3) shown = screen.changed();
@@ -116,13 +126,13 @@ int main(int count, char **words) {
         }
         return 0;
     }
-    double rate = std::strtod(words[6], nullptr), length = std::strtod(words[7], nullptr), start = now(), end = start + length, last = 0;
+    double rate = std::strtod(words[3], nullptr), length = std::strtod(words[4], nullptr), start = now(), end = start + length, last = 0;
     std::vector<double> changes;
     int sent = 0;
     bool down = false;
     while (now() < end + 1) {
         double beat = (now() - start) * rate;
-        int scan = number(8 + sent % (count - 8));
+        int scan = number(5 + sent % (count - 5));
         if (!down && beat >= sent && now() < end) press(scan, down = true), last = 1000 * (now() - start);
         if (down && beat >= sent + std::min(0.45, 0.08 * rate)) press(scan, down = false), sent++;
         if (double shown = screen.changed()) changes.push_back(1000 * (shown - start));

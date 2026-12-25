@@ -69,16 +69,18 @@ public static class Win {
 '@
 [void][Win]::SetProcessDPIAware()
 # Where things are in the window, 0..1 from the top left, with one cat as on the first launch: the cat whether it sits or lies,
-# the part of the keys that only changes when one goes down, above the letters that pop up, and all that can be seen.
+# under the paw on each of the keys, where nothing moves but paws and keys (further up its arms do, when it breathes), and all
+# that can be seen.
 $motion = Get-Content (Join-Path $PSScriptRoot '../../assets/motion.json') -Raw | ConvertFrom-Json
-$square = $motion.square
-$faceX = (($motion.scene.w - $square.side) / 2 + $motion.eyes.cheese.lie[0]) / $motion.scene.w
-$faceY = ($square.y + $motion.eyes.cheese.lie[1]) / $motion.scene.h
-$keysTop = ($square.y + $motion.places.'scene/keyboard/key1_down'[1]) / $motion.scene.h
-$keysBottom = ($square.y + $motion.keys[0].letter[1] - 70) / $motion.scene.h
-$seen = 'scene/keyboard/base', 'scene/cheese/sit/body', 'scene/cheese/lie/body' | ForEach-Object {
+$middleX, $middleY = $motion.scene.middle
+$faceX = ($middleX + $motion.cats.cheese.lie.eyes[0]) / $motion.scene.w
+$faceY = ($middleY + $motion.cats.cheese.lie.eyes[1]) / $motion.scene.h
+$underPaws = $motion.keys | ForEach-Object {
+    [pscustomobject]@{ X = ($middleX + $_.foot[0] - 28) / $motion.scene.w; Y = ($middleY + $_.foot[1] + 8) / $motion.scene.h; W = 56 / $motion.scene.w; H = 16 / $motion.scene.h }
+}
+$seen = 'scene/keyboard/base', 'scene/cheese/sit/body', 'scene/cheese/sit/head', 'scene/cheese/lie/body', 'scene/cheese/lie/head' | ForEach-Object {
     $picture = [System.Drawing.Image]::FromFile((Resolve-Path (Join-Path $PSScriptRoot "../../assets/$_.png")))
-    $x = ($motion.scene.w - $square.side) / 2 + $motion.places.$_[0]; $y = $square.y + $motion.places.$_[1]
+    $x = $middleX + $motion.places.$_[0]; $y = $middleY + $motion.places.$_[1]
     [pscustomobject]@{ Left = $x / $motion.scene.w; Top = $y / $motion.scene.h; Right = ($x + $picture.Width) / $motion.scene.w; Bottom = ($y + $picture.Height) / $motion.scene.h }
     $picture.Dispose()
 }
@@ -171,7 +173,8 @@ $r = CatsAt
 $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
 function Watch([string[]]$what, [switch]$Whole) { # the keys of the cats, or all there is; our own window keeps working meanwhile
     $info = [System.Diagnostics.ProcessStartInfo]@{ FileName = $watcher; RedirectStandardOutput = $true; CreateNoWindow = $true }
-    ($Whole ? @($r.Left, $r.Top, $w, $h) : @($r.Left, ($r.Top + [int]($h * $keysTop)), $w, [int]($h * ($keysBottom - $keysTop)))) + $what | ForEach-Object { $info.ArgumentList.Add("$_") }
+    $parts = $Whole ? "$($r.Left),$($r.Top),$w,$h" : (($underPaws | ForEach-Object { "$($r.Left + [int]($w * $_.X)),$($r.Top + [int]($h * $_.Y)),$([int]($w * $_.W)),$([int]($h * $_.H))" }) -join ';')
+    @($parts) + $what | ForEach-Object { $info.ArgumentList.Add("$_") }
     $p = [System.Diagnostics.Process]::Start($info)
     $said = $p.StandardOutput.ReadToEndAsync()
     while (-not $p.HasExited) { Wait 0.05 }
@@ -197,9 +200,10 @@ Write-Host "     all of the cat, typing 15 a second: $([int]($whole.Count / 4)) 
 
 # A key that comes up where no app is told, as on the lock screen.
 function KeysNow {
-    $picture = [System.Drawing.Bitmap]::new($w, [int]($h * ($keysBottom - $keysTop)))
+    $size = [System.Drawing.Size]::new([int]($w * $underPaws[0].W), [int]($h * $underPaws[0].H))
+    $picture = [System.Drawing.Bitmap]::new($size.Width, $size.Height * $underPaws.Count)
     $g = [System.Drawing.Graphics]::FromImage($picture)
-    $g.CopyFromScreen($r.Left, $r.Top + [int]($h * $keysTop), 0, 0, $picture.Size)
+    foreach ($i in 0..($underPaws.Count - 1)) { $g.CopyFromScreen($r.Left + [int]($w * $underPaws[$i].X), $r.Top + [int]($h * $underPaws[$i].Y), 0, $size.Height * $i, $size) }
     $bytes = [System.IO.MemoryStream]::new()
     $picture.Save($bytes, [System.Drawing.Imaging.ImageFormat]::Bmp)
     $g.Dispose(); $picture.Dispose()

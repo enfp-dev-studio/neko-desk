@@ -17,13 +17,11 @@ typedef struct { double x, y, w, h; } NkRect;
 
 enum { NK_TEXT = -1 };
 
-// One thing to draw, over everything before it: the rows `from`...`to` of a picture, through the matrix [a c tx; b d ty]
-// (picture px -> scene px), or, with NK_TEXT in place of a picture, a word in the system's bold letters. The middle of its
-// capitals lands on (tx, ty). The top and bottom edges of rows are never softened: neighbours share them.
+// One thing to draw, over everything before it: a picture, through the matrix [a c tx; b d ty] (picture px -> scene px), or,
+// with NK_TEXT in place of a picture, a word in the system's bold letters. The middle of its capitals lands on (tx, ty).
 typedef struct {
     int image;
     float a, b, c, d, tx, ty, alpha;
-    float from, to;
     const char *text; // UTF-8; good until the next call that changes something
     float size;       // of the letters, before the matrix
     uint32_t color;   // 0xRRGGBB

@@ -1,11 +1,18 @@
 // Plain checks of the rules the cats follow. Build and run: ./tests/run.sh
 #include "../core/keys.h"
 
+// What motion_data.h is made of, as in core/neko.cpp.
 struct Vec { float x, y; };
 struct Placed { const char *picture; Vec at; };
-struct CatsKey { float upTo; Vec letter; };
-struct Eyes { float x, y, apart; };
 enum { LEFT, RIGHT };
+struct CatsKey { float upTo; int paw; Vec press, foot, lean, shoulder, letter; };
+enum Layer {
+    BASE, KEY1, KEY2, KEY3, FRONT, BODY, HEAD, CHIN, EYES, MOUTH,
+    LEFT_ARM_LINE, LEFT_PAW_LINE, LEFT_ARM, LEFT_PAW, RIGHT_ARM_LINE, RIGHT_PAW_LINE, RIGHT_ARM, RIGHT_PAW, LAYERS
+};
+struct Posture { Vec lift; bool turns; Layer order[LAYERS + 1]; };
+struct Look { Vec eyes, arms[2], sparks[2]; };
+struct Breed { Look looks[2]; Vec meet; float follows[2]; };
 #include "motion_data.h"
 
 #include <algorithm>
@@ -61,26 +68,75 @@ struct Desk {
             if (s.image >= 0 && path == nk_image_path(s.image)) return s;
         return {};
     }
-    std::string paws(const char *cat = "cheese") { // "sit left_rest right_down3", or nothing while it sits up, lies down or sleeps
-        std::string all_, last, dir = std::string("scene/") + cat + "/";
-        for (auto &s : all()) {
-            std::string path = s.image >= 0 ? nk_image_path(s.image) : "";
-            if (path == last || path.rfind(dir, 0)) continue;
-            last = path;
-            std::string name = path.substr(dir.size(), path.size() - dir.size() - 4), piece = name.substr(name.find('/') + 1);
-            if (piece == "body") all_ = name.substr(0, 3);
-            if (!piece.rfind("left_", 0) || !piece.rfind("right_", 0)) all_ += " " + piece;
+    static constexpr const char *names[] = {"cheese", "russian", "ragdoll"};
+    std::string picture(const NkSprite &s) { return s.image >= 0 ? nk_image_path(s.image) : ""; }
+    Vec square(int b = NK_CHEESE) { // where a cat has its own; every cat has a keyboard
+        std::vector<NkSprite> bases;
+        for (auto &s : all())
+            if (picture(s) == "scene/keyboard/base.png") bases.push_back(s);
+        size_t before = 0;
+        for (int other : motion::fromLeft) {
+            if (other == b) break;
+            before += !pose(other).empty();
         }
-        return all_;
+        const NkSprite &s = bases[motion::step.y < 0 ? bases.size() - 1 - before : before];
+        return {s.tx - placed("scene/keyboard/base.png").x, s.ty - placed("scene/keyboard/base.png").y};
     }
-    std::string look(const char *cat = "cheese") { // which picture of the whole cat it is
-        for (const char *name : {"sit/body", "down1", "down2", "lie/body", "asleep"})
-            if (shows(std::string("scene/") + cat + "/" + name + ".png")) return name;
+    /// Where a point of a cat's square is that belongs to one of its pictures. Of two that are the same, `second` is the later one.
+    Vec moved(int b, const std::string &path, Vec p, bool second = false) {
+        const Vec at = placed(path), home = square(b);
+        std::vector<Vec> found;
+        for (auto &s : all())
+            if (picture(s) == path) found.push_back({s.a * (p.x - at.x) + s.c * (p.y - at.y) + s.tx - home.x, s.b * (p.x - at.x) + s.d * (p.y - at.y) + s.ty - home.y});
+        auto far = [&](Vec v) { return std::hypot(v.x - p.x, v.y - p.y); };
+        if (path.find("/keyboard/") != std::string::npos) // a neighbour's is further away
+            std::sort(found.begin(), found.end(), [&](Vec x, Vec y) { return far(x) < far(y); });
+        return found.size() > size_t(second) ? found[second] : Vec{-1, -1};
+    }
+    std::string of(int b, const std::string &piece) { return std::string("scene/") + names[b] + "/" + piece + ".png"; }
+    std::string pose(int b = NK_CHEESE) {
+        for (const char *pose : {"sit", "lie"})
+            if (shows(std::string("scene/") + names[b] + "/" + pose + "/body.png")) return pose;
         return "";
     }
-    std::string keys() { // of the cat on the left: v is down
+    Vec eyes(int b = NK_CHEESE) { return moved(b, of(b, pose(b) + "/head"), motion::cats[b].looks[pose(b) == "lie"].eyes); }
+    bool asleep(int b) { // the chin is down
+        return pose(b) == "lie" && eyes(b).y > motion::cats[b].looks[1].eyes.y + motion::nod.y - 2 && shows(of(b, "lie/eyes_blink"));
+    }
+    float depth(int key, int b = NK_CHEESE) { // 0 up, 1 all the way down
+        const Vec press = motion::keys[key].press, now = moved(b, "scene/keyboard/key" + std::to_string(key + 1) + ".png", {0, 0});
+        return (now.x * press.x + now.y * press.y) / (press.x * press.x + press.y * press.y);
+    }
+    std::string keys(int b = NK_CHEESE) { // v is down, - on its way
         std::string all_;
-        for (int k = 1; k <= 3; k++) all_ += find("scene/keyboard/key" + std::to_string(k) + "_down.png").to > 0 ? 'v' : '.';
+        for (int k = 0; k < NK_KEYS; k++) all_ += depth(k, b) > 0.99f ? 'v' : depth(k, b) > 0.01f ? '-' : '.';
+        return all_;
+    }
+    /// A point of one of the two arms or paws, as they are drawn one after the other.
+    Vec limb(const char *piece, int paw, Vec p, int b = NK_CHEESE) {
+        const Layer *l = motion::postures[pose(b) == "lie"].order;
+        while (*l != LEFT_PAW && *l != RIGHT_PAW) l++;
+        return moved(b, of(b, piece), p, (*l == LEFT_PAW) != (paw == LEFT));
+    }
+    Vec sole(int paw, int b = NK_CHEESE) { return limb("paw", paw, motion::sole, b); }
+    std::string paws(int b = NK_CHEESE) { // "1v 3.": the left one has key 1 down, the right one rests on key 3; ^ is in the air
+        std::string all_;
+        for (int paw : {LEFT, RIGHT}) {
+            const Vec at = sole(paw, b), lift = motion::postures[pose(b) == "lie"].lift;
+            std::string here = "?";
+            for (int k = 0; k < NK_KEYS; k++) {
+                const CatsKey &key = motion::keys[k];
+                const Vec v{at.x - key.foot.x, at.y - key.foot.y};
+                auto along = [&](Vec way) { // how far it is on this way, or -1 when it is beside it
+                    float d = (v.x * way.x + v.y * way.y) / (way.x * way.x + way.y * way.y);
+                    return d < -0.01f || d > 1.01f || std::hypot(v.x - d * way.x, v.y - d * way.y) > 0.5f ? -1 : d;
+                };
+                if (key.paw != paw) continue;
+                if (along(key.press) >= 0) here = std::to_string(k + 1) + (along(key.press) > 0.99f ? 'v' : along(key.press) > 0.01f ? '-' : '.');
+                else if (along(lift) >= 0) here = std::to_string(k + 1) + '^';
+            }
+            all_ += (paw == LEFT ? "" : " ") + here;
+        }
         return all_;
     }
     void type(double perSecond, double seconds) {
@@ -88,19 +144,6 @@ struct Desk {
             if (t >= next - 1e-6) tap(int(typed++ * 2 % 3)), next = std::max(t, next) + 1 / perSecond;
     }
     double next = 0; // press
-    Vec eyes(int b = NK_CHEESE) { // wherever the picture of the moment has them
-        static const char *cats[] = {"cheese", "russian", "ragdoll"}, *looks[] = {"sit/body", "down1", "down2", "lie/body", "asleep"};
-        for (int i = 0; i < 5; i++) {
-            const Eyes e = motion::eyes[b][i];
-            std::string path = std::string("scene/") + cats[b] + "/" + looks[i] + ".png";
-            for (auto &s : all()) {
-                if (s.image < 0 || path != nk_image_path(s.image)) continue;
-                float u = e.x - placed(path).x, v = e.y - placed(path).y;
-                if (v >= s.from && v < s.to) return {s.a * u + s.c * v + s.tx, s.b * u + s.d * v + s.ty};
-            }
-        }
-        return {-1, -1};
-    }
     std::string letters() { // up at the moment, from the left
         std::string words;
         for (auto &s : all())
@@ -125,70 +168,118 @@ static void someoneHoldingAKeyIsThere() {
     Desk d;
     d.down(0);
     d.rest(500);
-    CHECK(d.count() == 1 && !d.shows("scene/ragdoll/asleep.png") && d.paws() == "sit left_down1 right_rest");
+    CHECK(d.count() == 1 && !d.asleep(NK_RAGDOLL) && d.pose() == "sit" && d.paws() == "1v 3." && d.keys() == "v..");
     nk_release_keys(d.core);
     d.rest(130);
-    CHECK(d.shows("scene/ragdoll/asleep.png") && d.paws() == "sit left_rest right_rest");
+    CHECK(d.asleep(NK_RAGDOLL) && d.pose() == "sit" && d.paws() == "1. 3." && d.keys() == "...");
 }
 static void pressesInTheSameFrame() {
-    Desk d;
-    nk_set_cats(d.core, 1);
-    d.step();
-    CHECK(d.paws() == "sit left_rest right_rest" && d.keys() == "...");
-    d.tap(0);
-    CHECK(d.step() == NK_LIVELY);
-    CHECK(d.paws() == "sit left_up1 right_rest" && d.keys() == "v..");
-    for (int i = 0; i < 9; i++) { d.step(); CHECK(d.paws() == "sit left_down1 right_rest" && d.keys() == "v.."); }
-    for (int i = 0; i < 4; i++) { d.step(); CHECK(d.paws() == "sit left_up1 right_rest" && d.keys() == "..."); }
-    d.step();
-    CHECK(d.paws() == "sit left_rest right_rest" && d.keys() == "...");
-    d.type(8, 2);
-    d.rest(0.5);
-    d.tap(0);
-    d.step();
-    CHECK(d.paws() == "lie left_up1 right_rest" && d.keys() == "v..");
-    for (int i = 0; i < 7; i++) { d.step(); CHECK(d.paws() == "lie left_down1 right_rest" && d.keys() == "v.."); }
-    for (int i = 0; i < 3; i++) { d.step(); CHECK(d.paws() == "lie left_up1 right_rest" && d.keys() == "..."); }
-    d.step();
-    CHECK(d.paws() == "lie left_rest right_rest");
+    for (const char *pose : {"sit", "lie"}) {
+        Desk d;
+        nk_set_cats(d.core, 1);
+        if (*pose == 'l') d.type(8, 2), d.rest(0.6);
+        d.step();
+        std::string right = d.paws().substr(3);
+        CHECK(d.pose() == pose && d.keys() == "..." && d.paws()[1] == '.');
+        d.tap(0);
+        CHECK(d.step() == NK_LIVELY);
+        CHECK(d.keys() == "-.." && d.depth(0) > 0.3f && d.paws() == "1- " + right); // in the very next picture
+        int down = 0, high = 0, all = 1;
+        for (d.step(); d.keys() == "v.."; d.step(), all++) {
+            down++;
+            CHECK(d.paws() == "1v " + right);
+        }
+        CHECK(down >= (*pose == 's' ? 8 : 4) && down < 12);
+        for (; d.paws() != "1. " + right && all < 60; d.step(), all++) {
+            high += d.paws()[1] == '^';
+            CHECK(d.paws().substr(3) == right);
+        }
+        CHECK(high > 5 && all <= 30); // still again within half a second
+        d.rest(0.1);
+        CHECK(d.paws() == "1. " + right && d.keys() == "..." && d.pose() == pose);
+    }
 }
 static void comesUpBetweenPressesOfOneKey() {
     Desk d;
     nk_set_cats(d.core, 1);
     d.tap(2);
     for (int i = 0; i < 4; i++) d.step();
+    CHECK(d.keys() == "..v");
     d.tap(2);
     d.step();
-    CHECK(d.paws() == "sit left_rest right_up3" && d.keys() == "...");
-    d.step();
-    CHECK(d.paws() == "sit left_rest right_down3" && d.keys() == "..v");
+    CHECK(d.keys() == "...");
+    d.step(), d.step();
+    CHECK(d.keys() == "..v" && d.paws() == "1. 3v");
+    d.down(0);
+    d.rest(1);
+    for (int i = 0; i < 10; i++) { // a key that is held is held on after every press beside it
+        d.tap(0), d.step();
+        CHECK(d.keys() == "...");
+        for (int k = 0; k < 6; k++) d.step();
+        CHECK(d.keys() == "v..");
+    }
 }
 static void pawsShareTheKeys() {
     Desk d;
     nk_set_cats(d.core, 1);
-    auto after = [&](int key, int frames) { d.tap(key); for (int i = 0; i < frames; i++) d.step(); return d.paws(); };
-    CHECK(after(0, 3) == "sit left_down1 right_rest");
-    CHECK(after(1, 3) == "sit left_down1 right_down2" && d.keys() == "vv.");
-    CHECK(after(2, 1) == "sit left_down1 right_up3" && d.keys() == "v.v"); // the right paw has both of the others
+    auto after = [&](int key, int frames) { d.tap(key); for (int i = 0; i < frames; i++) d.step(); return d.paws() + " " + d.keys(); };
+    CHECK(after(0, 3) == "1v 3. v..");
+    CHECK(after(1, 2) == "1v 2v vv.");
+    d.step();
+    CHECK(after(2, 1).substr(0, 3) == "1v " && d.depth(2) > 0.3f && d.depth(1) < 0.6f); // the right paw has both of the others
+    d.step();
+    CHECK(d.paws() == "1v 3v" && d.keys() == "v.v");
     d.rest(2);
-    d.tap(1), d.tap(2);
+    d.tap(1), d.tap(2); // too quick for one paw, but every press is seen
     d.step(), d.step();
-    CHECK(d.paws() == "sit left_rest right_down3" && d.keys() == ".vv"); // too quick for one paw, but every press is seen
+    CHECK(d.keys() == ".v.");
     d.step(), d.step();
     CHECK(d.keys() == "..v");
     d.rest(3);
-    d.down(0); // held, as shift is
+    CHECK(d.paws() == "1. 3.");
+    d.tap(1), d.rest(1);
+    CHECK(d.paws() == "1. 2."); // it stays where it was
+    d.down(0);                  // held, as shift is
     d.rest(2);
-    CHECK(d.paws() == "sit left_down1 right_rest");
-    d.type(8, 1.5);
+    CHECK(d.pose() + d.paws() == "sit1v 2.");
     d.up(0);
     d.rest(0.5);
-    CHECK(d.paws() == "lie left_rest right_rest" && d.keys() == "...");
-    CHECK(after(1, 1) == "lie left_rest right_up2");
-    CHECK(after(1, 3) == "lie left_rest right_down2" && d.keys() == ".v.");
-    CHECK(after(2, 3) == "lie left_rest right_down3" && d.keys() == "..v");
-    CHECK(after(0, 3) == "lie left_down1 right_down3" && d.keys() == "v.v");
-    CHECK(after(1, 3) == "lie left_down1 right_down2" && d.keys() == "vv.");
+    CHECK(d.paws() == "1. 2." && d.keys() == "...");
+}
+static void pawsNeverLeaveTheKeyTheyPress() {
+    for (double rate : {1.5, 5., 9., 15.}) {
+        Desk d;
+        nk_set_cats(d.core, 1);
+        const int words[] = {0, 2, 1, 1, 0, 0, 2, 2, 1, 2, 0, 1};
+        double next = d.t, last = 0;
+        int presses = 0, seen[NK_KEYS] = {}, sent[NK_KEYS] = {};
+        bool up[NK_KEYS] = {true, true, true};
+        Vec before[2] = {d.sole(LEFT), d.sole(RIGHT)};
+        for (int i = 0; i < 600 || d.t < last + 0.5; i++) {
+            if (i < 600 && d.t >= next - 1e-6) d.tap(words[presses % 12]), sent[words[presses++ % 12]]++, next += 1 / rate, last = d.t;
+            d.step();
+            for (int k = 0; k < NK_KEYS; k++) {
+                const Vec foot = motion::keys[k].foot;
+                float deep = d.depth(k), near = 1e9f;
+                CHECK(deep > -0.001f && deep < 1.001f);
+                if (up[k] && deep > 0.9f) seen[k]++, up[k] = false;
+                if (deep < 0.7f) up[k] = true;
+                for (int paw : {LEFT, RIGHT}) { // a key that is all the way down has a paw on it, not above and not inside
+                    Vec at = d.sole(paw);
+                    near = std::min(near, std::hypot(at.x - foot.x - motion::keys[k].press.x * deep, at.y - foot.y - motion::keys[k].press.y * deep));
+                }
+                if (deep > 0.99f) CHECK(near < 0.5f);
+            }
+            for (int paw : {LEFT, RIGHT}) {
+                Vec at = d.sole(paw);
+                CHECK(std::hypot(at.x - before[paw].x, at.y - before[paw].y) < std::hypot(motion::keys[2].foot.x - motion::keys[1].foot.x, motion::keys[2].foot.y - motion::keys[1].foot.y)); // it never jumps over
+                if (paw == LEFT) CHECK(std::fabs(at.x - before[paw].x) < 8); // it has a single key
+                before[paw] = at;
+            }
+        }
+        for (int k = 0; k < NK_KEYS; k++) CHECK(seen[k] == sent[k]);
+        CHECK(d.keys() == "..." && d.paws().find('^') == std::string::npos); // still again half a second after the last
+    }
 }
 static void liesDownForFastTyping() {
     struct { double rate; int changes; } steady[] = {{1, 0}, {2, 0}, {3, 0}, {4, 1}, {6, 1}, {10, 1}, {15, 1}};
@@ -199,12 +290,11 @@ static void liesDownForFastTyping() {
         std::string last = "sit";
         for (int i = 0; i < 100; i++) {
             d.type(rate, 0.1);
-            std::string now = d.paws().substr(0, 3);
-            if (!now.empty() && now != last) seen++, last = now;
+            if (d.pose() != last) seen++, last = d.pose();
         }
         CHECK(seen == changes);
         d.rest(3);
-        CHECK(d.paws() == "sit left_rest right_rest"); // and up again when it is over
+        CHECK(d.pose() == "sit"); // and up again when it is over
     }
     Desk d;
     nk_set_cats(d.core, 1);
@@ -212,8 +302,7 @@ static void liesDownForFastTyping() {
     std::string last = "sit";
     for (int i = 0; i < 440; i++) { // faster and faster, then slower and slower
         d.type(1 + 9 * std::max(0., std::sin(3.14159 * i / 400)), 0.1);
-        std::string now = d.paws().substr(0, 3);
-        if (!now.empty() && now != last) seen++, last = now;
+        if (d.pose() != last) seen++, last = d.pose();
     }
     CHECK(seen == 2);
 }
@@ -221,67 +310,146 @@ static void changesWithoutAJump() {
     Desk d;
     nk_set_cats(d.core, 1);
     d.step();
-    auto head = [&] { return d.eyes().y; };
-    float last = head(), first = last, before = 0;
-    std::string looks = d.look();
-    bool pressed = false;
+    const float sits = motion::cats[NK_CHEESE].looks[0].eyes.y, lies = motion::cats[NK_CHEESE].looks[1].eyes.y;
+    std::vector<float> way{d.eyes().y};
+    std::string poses = d.pose();
+    auto step = [&] {
+        d.step();
+        way.push_back(d.eyes().y);
+        if (poses.substr(poses.rfind(' ') + 1) != d.pose()) poses += " " + d.pose();
+    };
+    auto even = [&] { // no step is more than twice as far as those around it
+        for (size_t i = 2; i + 1 < way.size(); i++) {
+            float before = std::fabs(way[i - 1] - way[i - 2]), now = std::fabs(way[i] - way[i - 1]), after = std::fabs(way[i + 1] - way[i]);
+            if (now > 3) CHECK(now <= before + after + 0.01f);
+            CHECK(now < 32);
+        }
+        way.clear();
+    };
+    int during = 0;
     for (int i = 0; i < 60; i++) {
         if (i % 7 == 0) d.tap(i / 7 % 3, "A");
-        d.step();
-        if (looks.substr(looks.rfind(' ') + 1) != d.look()) looks += " " + d.look();
-        float now = head(), step = now - last;
-        CHECK(std::fabs(step) < 13 && std::fabs(step - before) < 6); // it never jumps, not even to another picture
-        if (i % 7 == 0 && d.paws().empty()) {
-            pressed = true;
-            CHECK(d.keys()[size_t(i / 7 % 3)] == 'v' && !d.letters().empty());
-        }
-        last = now, before = step;
+        step();
+        if (i % 7) continue;
+        float y = d.eyes().y;
+        during += y > sits + 20 && y < lies - 3;
+        CHECK(d.depth(i / 7 % 3) > 0.3f && !d.letters().empty()); // the key answers at once, whatever the cat is doing
     }
-    CHECK(looks == "sit/body down1 down2 lie/body" && pressed && last > first + 80);
-    d.rest(1.9);
-    last = head();
-    for (int i = 0; i < 90; i++) {
-        d.step();
-        if (looks.substr(looks.rfind(' ') + 1) != d.look()) looks += " " + d.look();
-        CHECK(std::fabs(head() - last) < 13);
-        last = head();
-    }
-    CHECK(looks == "sit/body down1 down2 lie/body down2 down1 sit/body");
+    CHECK(poses == "sit lie" && during > 0 && std::fabs(d.eyes().y - lies) < 5);
+    even();
+    d.rest(1.6);
+    for (int i = 0; i < 90; i++) step();
+    CHECK(poses == "sit lie sit" && std::fabs(d.eyes().y - sits) < 5);
+    even();
     // Typing sets in again half way up.
-    d.type(8, 1), d.rest(1.9);
-    while (d.look() != "down1") d.step();
-    last = head();
+    d.type(8, 1), d.rest(1.6);
+    while (d.eyes().y > (sits + lies) / 2) step();
     for (int i = 0; i < 90; i++) {
         if (i % 12 == 0) d.tap(0);
-        d.step();
-        if (i % 12 == 0) CHECK(d.keys()[0] == 'v'); // the key answers at once, whatever the cat is doing
-        CHECK(std::fabs(head() - last) < 13);
-        last = head();
+        step();
+        if (i % 12 == 0) CHECK(d.depth(0) > 0.3f);
     }
-    CHECK(d.look() == "lie/body");
-    // The head stays in one piece on its way to sleep as well, and up again.
+    CHECK(d.pose() == "lie");
+    for (size_t i = 1; i < way.size(); i++) CHECK(std::fabs(way[i] - way[i - 1]) < 32);
+    way.clear();
+    // On its way to sleep as well, and up again.
     d.rest(237);
-    last = head(), before = 0;
-    std::set<std::string> seen;
+    bool slept = false;
     for (int i = 0; i < 600; i++) {
         if (i == 540) d.tap(0);
-        d.step();
-        seen.insert(d.look());
-        float now = head(), step = now - last;
-        CHECK(std::fabs(step) < 16 && std::fabs(step - before) < 7);
-        last = now, before = step;
+        step();
+        slept = slept || d.asleep(NK_CHEESE);
     }
-    CHECK(seen.size() == 5);
+    CHECK(slept && !d.asleep(NK_CHEESE));
+    for (size_t i = 1; i < way.size(); i++) CHECK(std::fabs(way[i] - way[i - 1]) < 32);
     // Nor does it when typing cuts a yawn short.
     d.rest(19);
     while (!d.shows("scene/cheese/sit/mouth_joy.png")) d.step();
     for (int i = 0; i < 25; i++) d.step();
-    last = head();
+    float last = d.eyes().y;
     d.tap(0);
     for (int i = 0; i < 30; i++) {
         d.step();
-        CHECK(std::fabs(head() - last) < 5);
-        last = head();
+        CHECK(std::fabs(d.eyes().y - last) < 5);
+        last = d.eyes().y;
+    }
+}
+static void armsReachFromThePawToTheShoulder() {
+    Desk d;
+    nk_set_cats(d.core, 1);
+    const Vec top = motion::shoulder, bottom = motion::sole;
+    for (int i = 0; i < 700; i++) {
+        if (i % (i < 200 ? 30 : i < 450 ? 7 : 35) == 0 && i < 650) d.tap(i % 3);
+        d.step();
+        const Posture &is = motion::postures[d.pose() == "lie"];
+        for (int paw : {LEFT, RIGHT}) {
+            Vec sole = d.sole(paw), ankle = d.limb("arm", paw, bottom), end = d.limb("arm", paw, top), beside = d.limb("arm", paw, {bottom.x + 10, bottom.y});
+            const Vec arm = motion::cats[NK_CHEESE].looks[d.pose() == "lie"].arms[paw];
+            if (is.turns) { // it goes up and down with the body, and to the side no further than the other key pulls it
+                Vec with = d.moved(NK_CHEESE, d.of(NK_CHEESE, d.pose() + "/body"), arm), pull = motion::keys[1].shoulder;
+                CHECK(end.y > with.y + std::min(0.f, pull.y) - 0.1f && end.y < with.y + std::max(0.f, pull.y) + 0.1f);
+                CHECK(std::fabs(end.x - arm.x) < std::fabs(pull.x) + std::fabs(motion::keys[1].lean.x) + 4);
+            } else CHECK(std::hypot(end.x - ankle.x - arm.x, end.y - ankle.y - arm.y) < 0.1f);
+            CHECK(std::hypot(ankle.x - sole.x - motion::ankle.x, ankle.y - sole.y - motion::ankle.y) < 0.1f);
+            CHECK(std::fabs(std::hypot(beside.x - ankle.x, beside.y - ankle.y) - 10) < 0.01f); // as thick as ever
+            Vec line = d.limb("arm_line", paw, top);
+            CHECK(std::hypot(line.x - end.x, line.y - end.y) < 0.1f);
+        }
+    }
+}
+static void headAndShouldersGoWithThePaws() {
+    for (int b = 0; b < NK_BREEDS; b++)
+        for (int k = 0; k < NK_KEYS; k++) {
+            Desk still, d; // they breathe at the same time
+            for (Desk *one : {&still, &d}) nk_set_cats(one->core, 1 << b);
+            d.down(k);
+            for (int i = 0; i < 40; i++) d.step(), still.step();
+            const CatsKey &key = motion::keys[k];
+            const std::string body = d.of(b, "sit/body");
+            const Vec neck{motion::stands.x, motion::neck}, foot = d.moved(b, body, motion::stands);
+            auto goes = [&](Vec from, Vec to) { return std::hypot(to.x - from.x - key.lean.x, to.y - from.y - key.lean.y - motion::dip) < 0.1f; };
+            CHECK(goes(still.eyes(b), d.eyes(b)));
+            CHECK(goes(still.moved(b, body, neck), d.moved(b, body, neck)));
+            CHECK(std::hypot(foot.x - motion::stands.x, foot.y - motion::stands.y) < 0.1f); // it leans and gives way, but stands
+            for (int paw : {LEFT, RIGHT}) {
+                const Vec arm = motion::cats[b].looks[0].arms[paw], with = d.moved(b, body, arm), end = d.limb("arm", paw, motion::shoulder, b);
+                const Vec pull = key.paw == paw ? key.shoulder : Vec{0, 0};
+                CHECK(std::hypot(end.x - arm.x - (with.x - arm.x) * motion::cats[b].follows[paw] - pull.x, end.y - with.y - pull.y) < 0.1f);
+            }
+        }
+}
+static void lettersComeUpInFrontOfTheMiddleOne() {
+    for (int mask : {1, 7, 1 << motion::fromLeft[0] | 1 << motion::fromLeft[2]})
+        for (int k = 0; k < NK_KEYS; k++) {
+            Desk d;
+            nk_set_cats(d.core, mask);
+            d.tap(k, "A");
+            for (int i = 0; i < 15; i++) d.step();
+            const Vec home = d.square(mask == 1 ? NK_CHEESE : motion::fromLeft[mask == 7]), at = motion::keys[k].letter; // of two it is the left one
+            const NkSprite cap = d.find("scene/keyboard/letter.png"); // its middle:
+            const float x = cap.a * 200 + cap.c * 200 + cap.tx - home.x, y = cap.b * 200 + cap.d * 200 + cap.ty - home.y;
+            CHECK(d.letters() == "A" && std::fabs(x - at.x) < 1 && std::fabs(y - at.y) <= motion::rise);
+        }
+}
+static void drawsInTheOrderOfTheFile() {
+    for (const char *pose : {"sit", "lie", "sit, on its way"}) {
+        Desk d;
+        nk_set_cats(d.core, 1);
+        *pose == 'l' ? d.type(8, 2) : d.rest(0.1);
+        const bool changes = std::strlen(pose) > 3;
+        if (changes) {
+            d.type(8, 2);
+            while (d.pose() == "lie") d.step(); // up again: the first of the sitting pictures
+        }
+        const char *pieces[LAYERS] = {"base", "key1", "key2", "key3", "front", "body", "head", "chin", "eyes", "mouth",
+                                      "arm_line", "paw_line", "arm.", "paw.", "arm_line", "paw_line", "arm.", "paw."};
+        std::string want, is;
+        for (const Layer *l = motion::postures[*pose == 'l'].order; *l != LAYERS; l++)
+            if (*l != CHIN || changes) want += std::string(" ") + pieces[*l];
+        for (auto &s : d.all())
+            for (int i = 0; i <= LEFT_PAW; i++)
+                if (d.picture(s).find(std::string("/") + pieces[i]) != std::string::npos) is += std::string(" ") + pieces[i];
+        CHECK(d.pose() == std::string(pose, 3) && is == want);
     }
 }
 static void nobodyJumpsAside() {
@@ -293,7 +461,7 @@ static void nobodyJumpsAside() {
         d.step();
         for (int b = 0; b < NK_BREEDS; b++) {
             Vec now = d.eyes(b);
-            CHECK(std::fabs(now.x - last[b].x) < 9 && std::fabs(now.y - last[b].y) < 15);
+            CHECK(std::fabs(now.x - last[b].x) < 9 && std::fabs(now.y - last[b].y) < 32);
             last[b] = now;
         }
     }
@@ -307,110 +475,97 @@ static void keepsItsFaceAtOneSpeed() {
         bool smiled = d.shows("scene/cheese/lie/mouth_joy.png");
         for (int i = 0; i < 100; i++) {
             d.type(rate, 0.1);
-            if (d.look() != "lie/body") break;
+            CHECK(d.pose() == "lie");
             bool smiles = d.shows("scene/cheese/lie/mouth_joy.png");
             changes += smiles != smiled;
             smiled = smiles;
         }
         CHECK(changes <= 1);
     }
-}
-static void rowsMeet() {
     Desk d;
-    for (int i = 0; i < 250; i++) { // lying down, and sitting up again
-        if (i < 40) d.press(0.03);
-        else d.step();
-        auto all = d.all();
-        for (size_t n = 1; n < all.size(); n++) {
-            const NkSprite &a = all[n - 1], &b = all[n];
-            CHECK(b.image < 0 || b.from < b.to);
-            if (a.image != b.image || a.image < 0 || !b.from) continue;
-            CHECK(std::fabs(a.to - b.from) < 1e-3f && std::fabs(a.d * a.to + a.ty - b.d * b.from - b.ty) < 1e-3f);
-            const float left = d.placed(nk_image_path(a.image)).x;
-            for (float x : {110 - left, 550 - left}) CHECK(std::fabs(a.a * x + a.c * a.to + a.tx - b.a * x - b.c * b.from - b.tx) < 0.8f); // as far out as a cat reaches
-        }
-    }
+    nk_set_cats(d.core, 1);
+    d.type(8, 2);
+    int after = 0;
+    for (; d.pose() == "lie" && after < 300; after++) d.step();
+    CHECK(after > 1.6 * 60 && after < 2.3 * 60); // below two a second for almost a second, and then the way up
 }
 static void clickTapsOnce() {
     Desk d;
     nk_set_cats(d.core, 1);
     nk_click(d.core);
     for (int i = 0; i < 3; i++) d.step();
-    CHECK(d.paws() == "sit left_rest right_down2" && d.keys() == ".v." && d.letters().empty());
-    for (int i = 0; i < 12; i++) d.step();
-    CHECK(d.paws() == "sit left_rest right_rest");
+    CHECK(d.paws() == "1. 3v" && d.keys() == "..v" && d.letters().empty());
+    d.rest(1);
+    CHECK(d.paws() == "1. 3.");
     for (int i = 0; i < 20; i++) nk_click(d.core), d.rest(0.1);
-    CHECK(!d.paws().rfind("sit", 0)); // however many: it is not typing
-    d.type(8, 1.5);
-    d.rest(0.4);
+    CHECK(d.pose() == "sit"); // however many: it is not typing
+    d.tap(1), d.rest(1);
     nk_click(d.core);
     for (int i = 0; i < 3; i++) d.step();
-    CHECK(d.paws() == "lie left_rest right_down3" && d.keys() == "..v");
+    CHECK(d.paws() == "1. 2v" && d.keys() == ".v."); // wherever the right paw is
     nk_set_cats(d.core, 1 << NK_RAGDOLL | 1);
     d.rest(130);
-    CHECK(d.shows("scene/ragdoll/asleep.png"));
+    CHECK(d.asleep(NK_RAGDOLL));
     nk_click(d.core);
     d.rest(1);
-    CHECK(d.shows("scene/ragdoll/asleep.png")); // only typing wakes them
+    CHECK(d.asleep(NK_RAGDOLL)); // only typing wakes them
 }
 static void neighboursFollowAFrameApart() {
     Desk d;
     d.tap(0);
-    d.step();
-    CHECK(d.paws("cheese") == "sit left_up1 right_rest" && d.paws("russian") == "sit left_rest right_rest");
-    d.step();
-    CHECK(d.paws("cheese") == "sit left_down1 right_rest" && d.paws("russian") == "sit left_up1 right_rest" && d.paws("ragdoll") == "sit left_rest right_rest");
-    d.step();
-    CHECK(d.paws("russian") == "sit left_down1 right_rest" && d.paws("ragdoll") == "sit left_up1 right_rest");
+    for (const char *now : {"-.. ... ...", "v.. -.. ...", "v.. v.. -..", "v.. v.. v.."}) {
+        d.step();
+        CHECK(d.keys(0) + " " + d.keys(1) + " " + d.keys(2) == now);
+    }
     d.rest(2);
     int lay[3] = {};
     for (int i = 0; i < 120; i++) { // they lie down three frames apart
-        if (i % 8 == 0) d.down(0);
+        if (i % 8 == 0) d.tap(0);
         d.step();
-        const char *names[] = {"cheese", "russian", "ragdoll"};
         for (int b = 0; b < 3; b++)
-            if (!lay[b] && !d.paws(names[b]).rfind("lie left_down1", 0)) lay[b] = i;
+            if (!lay[b] && d.pose(b) == "lie") lay[b] = i;
     }
     CHECK(lay[0] > 0 && lay[1] == lay[0] + 3 && lay[2] == lay[0] + 6);
-    for (int i = 0; i < 15; i++) d.up(0);
     nk_set_cats(d.core, 1 << NK_RAGDOLL); // alone there is nobody to wait for
     d.rest(3);
     d.tap(2);
     d.step();
-    CHECK(d.paws("ragdoll") == "sit left_rest right_up3");
+    CHECK(d.keys(NK_RAGDOLL) == "..-");
 }
 static void onlyTheBodyMovesAndSoonStops() {
     Desk d;
     nk_set_cats(d.core, 1);
     d.type(10, 2);
     NkSprite base = d.find("scene/keyboard/base.png");
-    float highest = 1e9f, lowest = -1e9f, jump = 0, last = d.find("scene/cheese/lie/body.png").ty;
+    float highest = 1e9f, lowest = -1e9f, jump = 0, last = d.eyes().y;
     for (int i = 0; i < 600; i++) { // ten a second
         if (i % 6 == 0) d.press();
         else d.step();
-        NkSprite now = d.find("scene/keyboard/base.png");
-        CHECK(now.tx == base.tx && now.ty == base.ty && now.a == 1 && now.d == 1);
-        for (auto &s : d.all()) // paws on a key stand still
-            if (s.image >= 0 && std::strstr(nk_image_path(s.image), "_down") && s.to == 400 && s.from > 0) CHECK(s.a == 1 && s.c == 0 && s.d == 1);
-        float y = d.find("scene/cheese/lie/body.png").ty;
+        for (const char *name : {"scene/keyboard/base.png", "scene/keyboard/front.png"}) {
+            NkSprite now = d.find(name);
+            CHECK(now.a == 1 && now.d == 1 && (now.image != base.image || (now.tx == base.tx && now.ty == base.ty)));
+        }
+        float y = d.eyes().y;
         highest = std::min(highest, y);
         lowest = std::max(lowest, y);
         jump = std::max(jump, std::fabs(y - last));
         last = y;
     }
-    CHECK(lowest - highest > 2 && lowest - highest < 16 && jump < 5);
+    CHECK(lowest - highest > 0.5f && lowest - highest < 6 && jump < 1); // the head follows the keys, but does not shake
     for (int i = 0; i < 900; i++) d.press(1 / 15.); // 15 a second for a minute
     for (int i = 0; i < 30; i++) d.step();
-    CHECK(d.paws() == "lie left_rest right_rest" && d.keys() == "...");
+    CHECK(d.pose() == "lie" && d.keys() == "..." && d.paws().find('^') == std::string::npos);
     int state = NK_LIVELY;
     for (int i = 0; i < 240; i++) state = d.step(); // it sits up after two seconds
-    CHECK(state == NK_SLOW && d.paws() == "sit left_rest right_rest");
+    CHECK(state == NK_SLOW && d.pose() == "sit");
 }
 static void looksAtThePointer() {
     Desk d;
     nk_set_cats(d.core, 1);
     auto eyes = [&] { // on the face, whatever the body does
-        NkSprite e = d.find("scene/cheese/sit/eyes_open.png"), b = d.find("scene/cheese/sit/body.png");
+        NkSprite e = d.find("scene/cheese/sit/eyes_open.png"), b = d.find("scene/cheese/sit/head.png");
+        const Vec on = d.placed("scene/cheese/sit/eyes_open.png"), head = d.placed("scene/cheese/sit/head.png");
+        if (e.image) CHECK(std::fabs(e.ty - b.ty - on.y + head.y) <= motion::gaze.y + 0.1f);
         return e.image ? e.tx - b.tx : 0;
     };
     d.rest(1);
@@ -438,8 +593,8 @@ static void excitedAfterFiveFastSeconds() {
     CHECK(d.times("fx/sparkle.png") == 6); // two for each of them
     for (auto &s : d.all()) // beside their ears, not over their faces
         for (int b = 0; b < 3; b++) {
-            float x = s.tx + 200 * s.a - (motion::sceneW - motion::side) / 2 - float(b - 1) * motion::gap - motion::eyes[b][3].x;
-            if (s.image >= 0 && !std::strcmp(nk_image_path(s.image), "fx/sparkle.png")) CHECK(std::fabs(x) > 100);
+            const Vec eyes = motion::cats[b].looks[1].eyes, home = d.square(b), at{home.x, home.y};
+            if (d.picture(s) == "fx/sparkle.png") CHECK(std::hypot(s.tx + 200 * s.a - at.x - eyes.x, s.ty + 200 * s.d - at.y - eyes.y) > 70);
         }
     d.rest(1.1);
     CHECK(d.shows("scene/russian/lie/eyes_open.png") || d.shows("scene/russian/lie/eyes_blink.png"));
@@ -447,21 +602,21 @@ static void excitedAfterFiveFastSeconds() {
 static void fallsAsleepInOrderAndWakesFast() {
     Desk d;
     d.rest(119);
-    CHECK(d.look("ragdoll") == "sit/body");
+    CHECK(d.pose(NK_RAGDOLL) == "sit");
     d.rest(2);
-    CHECK(d.look("ragdoll") == "lie/body" && d.shows("scene/ragdoll/lie/eyes_blink.png")); // first it lies down, then the chin goes down
+    CHECK(d.pose(NK_RAGDOLL) == "lie" && !d.asleep(NK_RAGDOLL) && d.shows("scene/ragdoll/lie/eyes_blink.png")); // first it lies down, then the chin goes down
     d.rest(10);
-    CHECK(d.look("ragdoll") == "asleep" && d.paws("ragdoll").empty());
-    CHECK(d.look("cheese") != "asleep" && nk_purring(d.core));
+    CHECK(d.asleep(NK_RAGDOLL) && d.pose(NK_CHEESE) == "sit" && nk_purring(d.core));
     d.rest(120);
-    CHECK(d.look("cheese") == "asleep" && d.look("russian") != "asleep");
+    CHECK(d.asleep(NK_CHEESE) && d.pose(NK_RUSSIAN) == "sit");
     d.rest(120);
-    CHECK(d.look("russian") == "asleep");
+    CHECK(d.asleep(NK_RUSSIAN));
     d.tap(0);
     CHECK(d.step() == NK_LIVELY);
-    CHECK(d.keys() == "v.."); // the press is seen at once, even now
+    CHECK(d.keys() == "-.."); // the press is seen at once, even now
     for (int i = 0; i < 35; i++) d.step();
-    for (const char *b : {"cheese", "russian", "ragdoll"}) CHECK(d.paws(b) == "sit left_rest right_rest");
+    for (int b = 0; b < NK_BREEDS; b++) CHECK(d.pose(b) == "sit" && std::fabs(d.eyes(b).y - motion::cats[b].looks[0].eyes.y) < 6);
+    CHECK(d.shows("scene/russian/sit/eyes_open.png") || d.shows("scene/cheese/sit/eyes_open.png"));
 }
 static void yawnsWhileResting() {
     Desk d;
@@ -492,8 +647,15 @@ static void choosesCats() {
         }
         CHECK(d.times("scene/keyboard/base.png") == here); // a keyboard for each
         NkRect c = nk_content(d.core);
-        CHECK(c.x >= 0 && c.y >= 0 && c.x + c.w <= nk_scene_width() && c.w >= 400 + (here - 1) * 500);
+        CHECK(c.x >= 0 && c.y >= 0 && c.h >= 400 && c.w >= 400 + float(here - 1) * motion::step.x);
     }
+}
+static void theCardShowsAPress() {
+    Desk d;
+    nk_set_cats(d.core, 1);
+    nk_pose_for_card(d.core);
+    CHECK(d.keys(0) + d.keys(1) + d.keys(2) == "...v....." && d.paws(NK_RUSSIAN) == "1v 3.");
+    for (const char *name : Desk::names) CHECK(d.shows(std::string("scene/") + name + "/sit/mouth_joy.png"));
 }
 static void newDayStartsFromZero() {
     Desk d;
@@ -520,7 +682,7 @@ static void passwordsMoveNothing() {
     for (int i = 0; i < 60; i++) {
         d.press();
         nk_click(d.core);
-        CHECK(d.paws() == "sit left_rest right_rest" && d.keys() == "..." && d.shows("scene/cheese/sit/eyes_blink.png") && !d.shows("scene/cheese/sit/eyes_open.png"));
+        CHECK(d.pose() == "sit" && d.paws() == "1. 3." && d.keys() == "..." && d.shows("scene/cheese/sit/eyes_blink.png") && !d.shows("scene/cheese/sit/eyes_open.png"));
     }
     CHECK(d.count() == 0);
     d.rest(60);
@@ -529,18 +691,18 @@ static void passwordsMoveNothing() {
     d.press();
     CHECK(d.count() == 1);
     d.type(8, 2);
-    CHECK(d.look() == "lie/body");
+    CHECK(d.pose() == "lie");
     nk_set_private(d.core, 1);
     d.rest(500);
-    CHECK(d.look() == "lie/body" && d.shows("scene/cheese/lie/eyes_blink.png")); // it stays as it is: on the way up its eyes would be open
+    CHECK(d.pose() == "lie" && !d.asleep(NK_CHEESE) && d.shows("scene/cheese/lie/eyes_blink.png")); // it stays as it is
     nk_set_private(d.core, 0);
     d.rest(3);
-    CHECK(d.look() == "lie/body" || d.look() == "asleep" || d.look() == "sit/body");
+    CHECK(!d.pose().empty());
 }
 static void passwordsShutEveryEye() {
     auto open = [](Desk &d) {
         for (auto &s : d.all())
-            for (const char *name : {"/eyes_open", "/eyes_joy", "/down1", "/down2"})
+            for (const char *name : {"/eyes_open", "/eyes_joy"})
                 if (s.image >= 0 && std::strstr(nk_image_path(s.image), name)) return true;
         return false;
     };
@@ -556,24 +718,25 @@ static void passwordsShutEveryEye() {
             d.step();
             CHECK(!open(d));
             for (int b = 0; b < NK_BREEDS; b++) {
-                CHECK(std::fabs(d.eyes(b).y - last[b].y) < 15);
+                CHECK(std::fabs(d.eyes(b).y - last[b].y) < 32);
                 last[b] = d.eyes(b);
             }
         }
         d.rest(5);
         nk_set_private(d.core, 0);
-        std::string looks;
+        std::string poses;
         for (int i = 0; i < 90; i++) {
             d.step();
-            if (looks.substr(looks.rfind(' ') + 1) != d.look()) looks += " " + d.look();
+            if (poses.substr(poses.rfind(' ') + 1) != d.pose()) poses += " " + d.pose();
         }
-        CHECK(looks == " sit/body" || looks == " lie/body down2 down1 sit/body"); // nobody lies down for what was typed before
+        CHECK(poses == " sit" || poses == " lie sit"); // nobody lies down for what was typed before
     }
     // Presses on their way to the neighbours, and keys that are let go meanwhile.
     Desk d;
     auto down = [&] {
         int n = 0;
-        for (int k = 1; k <= 3; k++) n += d.times("scene/keyboard/key" + std::to_string(k) + "_down.png");
+        for (int b = 0; b < NK_BREEDS; b++)
+            for (int k = 0; k < NK_KEYS; k++) n += d.depth(k, b) > 0;
         return n;
     };
     d.down(0), d.step();
@@ -586,6 +749,15 @@ static void passwordsShutEveryEye() {
     nk_set_private(d.core, 0);
     d.tap(0), d.rest(1);
     CHECK(down() == 0);
+    // And presses that wait for a paw.
+    nk_set_cats(d.core, 1);
+    d.tap(1), d.tap(2), d.tap(1), d.step();
+    nk_set_private(d.core, 1);
+    for (int i = 0; i < 60; i++) {
+        d.step();
+        CHECK(d.depth(2) == 0);
+    }
+    CHECK(d.keys() == "...");
 }
 static void lettersPopUpAndAreGone() {
     Desk d;
@@ -699,7 +871,12 @@ int main() {
     pawsShareTheKeys();
     liesDownForFastTyping();
     changesWithoutAJump();
-    rowsMeet();
+    pawsNeverLeaveTheKeyTheyPress();
+    armsReachFromThePawToTheShoulder();
+    headAndShouldersGoWithThePaws();
+    lettersComeUpInFrontOfTheMiddleOne();
+    drawsInTheOrderOfTheFile();
+    theCardShowsAPress();
     nobodyJumpsAside();
     keepsItsFaceAtOneSpeed();
     passwordsShutEveryEye();

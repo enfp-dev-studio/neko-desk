@@ -16,10 +16,36 @@ namespace {
 
 struct Vec { float x, y; };
 struct Placed { const char *picture; Vec at; };           // where its top left corner goes on a cat's own square
-struct CatsKey { float upTo; Vec letter; };               // `upTo`: see column in keys.h; where its letter pops up
-struct Eyes { float x, y, apart; };                       // of a picture: the middle between them, and how far apart they are
-
+enum Pose { SIT, LIE, POSES };
 enum Paw { LEFT, RIGHT, PAWS };
+struct CatsKey {
+    float upTo;        // see column in keys.h
+    int paw;           // that presses it
+    Vec press;         // how far it goes, and which way
+    Vec foot;          // where the sole is that rests on it
+    Vec lean;          // how far the cat leans to reach it, sitting,
+    Vec shoulder;      // and how far the shoulder of that paw goes along
+    Vec letter;        // where its letter pops up
+};
+enum Layer {
+    BASE, KEY1, KEY2, KEY3, FRONT, BODY, HEAD, CHIN, EYES, MOUTH,
+    LEFT_ARM_LINE, LEFT_PAW_LINE, LEFT_ARM, LEFT_PAW, RIGHT_ARM_LINE, RIGHT_PAW_LINE, RIGHT_ARM, RIGHT_PAW, LAYERS
+};
+struct Posture {
+    Vec lift;          // how far a paw swings up
+    bool turns;        // the arms, about the shoulders; otherwise they only go along with the paws
+    Layer order[LAYERS + 1]; // from the back to the front, up to LAYERS
+};
+struct Look {
+    Vec eyes;          // the middle between them
+    Vec arms[PAWS];    // the shoulders, or, when the arms do not turn, how far they stretch from the ankles
+    Vec sparks[PAWS];  // beside the ears, where hearts and sparkles begin
+};
+struct Breed {
+    Look looks[POSES];
+    Vec meet;          // where the eyes are when one set of pictures gives way to the other
+    float follows[PAWS]; // how much of the body's way to the side the shoulders go too
+};
 
 #include "motion_data.h"
 
@@ -27,17 +53,15 @@ constexpr const char *kBreed[NK_BREEDS] = {"cheese", "russian", "ragdoll"};
 constexpr float kPi = 3.14159265f;
 constexpr double kFrame = 1 / 60.;
 constexpr int KEYS = NK_KEYS;
-static_assert(sizeof motion::keys / sizeof *motion::keys == KEYS, "motion.json and neko.h disagree about the keys");
+static_assert(sizeof motion::keys / sizeof *motion::keys == KEYS && FRONT - KEY1 == KEYS, "motion.json and neko.h disagree about the keys");
 
 // ── Pictures ── every piece is cut out of a square that is the same for all of them, so laying one over another just fits
-enum Pose { SIT, LIE, POSES, ASLEEP = POSES };            // asleep is a single picture, as are the two between sitting and lying
-enum Part { BODY, EYES, EYES_BLINK, EYES_JOY, MOUTH, MOUTH_JOY, REST, UP = REST + PAWS, DOWN = UP + KEYS, PARTS = DOWN + KEYS };
-enum Look { SITTING, BETWEEN_1, BETWEEN_2, LYING, SLEEPING, LOOKS }; // from the highest head to the lowest
+enum Eyes { OPEN, BLINK, JOY, LOOKS };
 
 struct Library {
     std::vector<std::string> paths;
     std::vector<Vec> at;
-    int cats[NK_BREEDS][POSES][PARTS], whole[NK_BREEDS][LOOKS], shadow, keyboard, keys[KEYS][2], letter, heart, sparkle;
+    int layers[NK_BREEDS][POSES][LAYERS], eyes[NK_BREEDS][POSES][LOOKS], smile[NK_BREEDS][POSES], shadow, letter, heart, sparkle;
 
     int add(const std::string &name) {
         Vec place{0, 0};
@@ -48,32 +72,23 @@ struct Library {
         return int(paths.size()) - 1;
     }
     Library() {
-        static constexpr const char *parts[REST] = {"body", "eyes_open", "eyes_blink", "eyes_joy", "mouth", "mouth_joy"};
-        static constexpr const char *sides[] = {"left_", "right_"};
-        for (int b = 0; b < NK_BREEDS; b++) {
-            std::string cat = std::string("scene/") + kBreed[b] + "/";
-            for (int pose : {SIT, LIE}) {
-                std::string dir = cat + (pose == SIT ? "sit/" : "lie/");
-                int *of = cats[b][pose];
-                for (int i = 0; i < REST; i++) of[i] = add(dir + parts[i]);
-                for (int p = 0; p < PAWS; p++) of[REST + p] = add(dir + sides[p] + "rest");
-                for (int k = 0; k < KEYS; k++) {
-                    std::string paw = dir + sides[motion::paws[k]], key = std::to_string(k + 1);
-                    of[UP + k] = add(paw + "up" + key);
-                    of[DOWN + k] = add(paw + "down" + key);
-                }
-            }
-            whole[b][SITTING] = whole[b][LYING] = -1; // put together from pieces
-            whole[b][BETWEEN_1] = add(cat + "down1");
-            whole[b][BETWEEN_2] = add(cat + "down2");
-            whole[b][SLEEPING] = add(cat + "asleep");
-        }
+        static constexpr const char *names[LAYERS] = {"base", "key1", "key2", "key3", "front", "body", "head", "chin", "eyes_open", "mouth"};
+        static constexpr const char *limbs[] = {"arm_line", "paw_line", "arm", "paw"}; // the same for all four
         shadow = add("scene/keyboard/shadow");
-        keyboard = add("scene/keyboard/base");
-        for (int k = 0; k < KEYS; k++) {
-            keys[k][0] = add("scene/keyboard/key" + std::to_string(k + 1) + "_up");
-            keys[k][1] = add("scene/keyboard/key" + std::to_string(k + 1) + "_down");
-        }
+        int keyboard[BODY], limb[NK_BREEDS][4];
+        for (int i = BASE; i < BODY; i++) keyboard[i] = add(std::string("scene/keyboard/") + names[i]);
+        for (int b = 0; b < NK_BREEDS; b++)
+            for (int i = 0; i < 4; i++) limb[b][i] = add(std::string("scene/") + kBreed[b] + "/" + limbs[i]);
+        for (int b = 0; b < NK_BREEDS; b++)
+            for (int pose : {SIT, LIE}) {
+                std::string dir = std::string("scene/") + kBreed[b] + (pose == SIT ? "/sit/" : "/lie/");
+                for (const Layer *l = motion::postures[pose].order; *l != LAYERS; l++)
+                    layers[b][pose][*l] = *l < BODY ? keyboard[*l] : *l >= LEFT_ARM_LINE ? limb[b][(*l - LEFT_ARM_LINE) % 4] : add(dir + names[*l]);
+                eyes[b][pose][OPEN] = layers[b][pose][EYES];
+                eyes[b][pose][BLINK] = add(dir + "eyes_blink");
+                eyes[b][pose][JOY] = add(dir + "eyes_joy");
+                smile[b][pose] = add(dir + "mouth_joy");
+            }
         letter = add("scene/keyboard/letter");
         heart = add("fx/heart");
         sparkle = add("fx/sparkle");
@@ -97,6 +112,7 @@ struct Mat {
     static Mat move(float x, float y) { return {1, 0, 0, 1, x, y}; }
     static Mat move(Vec v) { return move(v.x, v.y); }
     static Mat scale(float s) { return {s, 0, 0, s, 0, 0}; }
+    static Mat scale(float x, float y, Vec around) { return {x, 0, 0, y, around.x * (1 - x), around.y * (1 - y)}; }
     static Mat turn(float r) { return {std::cos(r), std::sin(r), -std::sin(r), std::cos(r), 0, 0}; }
     Mat operator*(const Mat &m) const { // apply m first
         return {a * m.a + c * m.b, b * m.a + d * m.b, a * m.c + c * m.d, b * m.c + d * m.d,
@@ -108,6 +124,10 @@ float clamp01(float v) { return std::min(1.f, std::max(0.f, v)); }
 float smooth(float p) { p = clamp01(p); return p * p * (3 - 2 * p); }
 float easeOut(float p) { p = 1 - clamp01(p); return 1 - p * p; }
 float mix(float a, float b, float k) { return a + (b - a) * k; }
+Vec mix(Vec a, Vec b, float k) { return {mix(a.x, b.x, k), mix(a.y, b.y, k)}; }
+Vec operator+(Vec a, Vec b) { return {a.x + b.x, a.y + b.y}; }
+Vec operator-(Vec a, Vec b) { return {a.x - b.x, a.y - b.y}; }
+Vec operator*(Vec a, float k) { return {a.x * k, a.y * k}; }
 
 /// Something that is knocked, swings and comes to rest.
 struct Swing {
@@ -121,40 +141,35 @@ struct Swing {
     bool moving() const { return std::fabs(at) > 0.15f || std::fabs(speed) > 4; }
 };
 
-/// How a whole cat gives way: its head moves, its paws and the keyboard stay, and everything between follows.
-struct Bend {
-    float x, y;           // how far the head goes
-    float wider, around;  // and how much wider it gets, on both sides of `around`
-    float still;          // from this row down nothing moves; above motion::whole everything does
-    float share(float row) const { return smooth((still - row) / (still - motion::whole)); } // that a row takes of it
-};
-
-// One of the cats' keys, from a press until the paw is off it again.
-struct Press {
-    enum Hand { WAITS, THERE, GONE };
-    bool on = false, again = false; // again: it was down already and has to come up first
-    double at = -10, lifted = 0;    // when it went down; when it came up, 0 before that
-    int least = 0;                  // frames it stays down
-    Hand hand = WAITS;              // the paw's; none comes while the cat sits up or lies down
-    bool left = false;              // the paw went on to another key
-    bool felt = false;              // by the body
+/// One of the front legs. It strikes a key in the very picture after a press, and swings up afterwards.
+struct Leg {
+    int from, key;                 // it goes from one key to the other,
+    float along = 1;               // so far
+    float high = 0;                // 1 is up in the air, 0 rests on the key, -1 has pushed it all the way down
+    std::deque<int> next;          // keys it still has to press
+    double began = -10, lifted = -10; // the press; when it was over, 0 before that
+    float start = 0;               // how high it was then
+    bool again = false;            // the key was down already and has to come up first
+    explicit Leg(int key) : from(key), key(key) {}
 };
 enum class Mood { AWAKE, YAWNING, DROWSY, ASLEEP };
 
 struct Cat {
     bool on = true;
-    float x = 0;     // of the left edge of its square
-    int rank = 0;    // among those that are here, from the left
-    Press keys[KEYS];
-    int paws[PAWS] = {-1, -1}; // the key each is at, or -1
+    Vec at{0, 0};    // of the top left corner of its square
+    int place = 0;   // among those that are here, from the left
+    int rank = 0;    // among them, in the order of their answers
+    Leg legs[PAWS] = {Leg(0), Leg(KEYS - 1)};
+    float depths[KEYS] = {}; // of its keys, 1 is all the way down
     struct Coming { double at; int key; }; // presses on their way to this cat: each one is a frame later than its neighbour
     std::deque<Coming> coming;
     int pose = SIT;                          // where it is, or is going
-    float from = 0, height = 0;              // 0 sitting, 1 lying, 2 asleep: when it set out, and now
-    double turned = -10, takes = 0.1;        // when it set out, and for how long
-    double landAt = 0;
-    float landing = 0;
-    Swing down, aside, land;
+    float from = 0, way = 0;                 // in frames, 0 sitting, kWay lying: when it set out, and now
+    double turned = -10;                     // when it set out
+    float pushed = 0;                        // by the keys, as far down as the deepest
+    Vec lean{0, 0};
+    float nod = 0;                           // 1: its chin is down, asleep
+    Swing bob;
     Vec gaze{0, 0};
     Mood mood = Mood::AWAKE;
     double since = 0;    // of the mood
@@ -176,11 +191,12 @@ struct Particle { int image; Vec at; float size; double born; };
 
 // Slow typing is done sitting, fast typing lying down. The two speeds are apart, so that nobody goes back and forth.
 constexpr double kLately = 1.2, kFast = 4, kSlow = 2, kCalm = 0.9; // presses a second over so long; slow for so long
-constexpr double kLieDown = 0.3, kSitUp = 0.5, kWakeUp = 0.4, kDoze = 1.7, kChinDown = 0.4;
-constexpr double kPawsFrom = 0.2;                // of lying down or sitting up: a press from then on gets a paw at the end
+constexpr double kDoze = 1.7, kChinDown = 0.4;   // from lying down to letting the chin down, and how long that takes
+constexpr float kCrouch = 5, kWay = 14;          // frames of lying down: as many of them with the pictures of sitting, and all
 constexpr int kApart = 3;                        // frames from one cat's change to the next one's
-constexpr int kPressed[POSES] = {9, 7}, kLeaving[POSES] = {4, 3}; // frames a key stays down at least, and a paw takes to leave
-constexpr int kPassed = 2;                       // frames it stays down when its paw goes on to another key
+constexpr float kPressed[POSES] = {9, 5};        // frames a key stays down at least,
+constexpr float kRise[POSES] = {5, 3}, kFall[POSES] = {9, 8};  // and then the paw swings up and comes to rest on the key
+constexpr size_t kWaiting = 3;                   // presses one leg may be behind
 constexpr int kClick = NK_KEY_NONE;
 constexpr double kBlink = 0.1;
 constexpr double kRestAfter = 20;                // yawns begin
@@ -190,7 +206,8 @@ constexpr double kLetterLife = 0.62, kLetterFade = 0.22;
 constexpr float kFxPx = 80, kFxRise = 80, kFxSmaller = 0.65f; // the one on the left is smaller, and comes a little later
 constexpr double kFxLife = 1.5, kFxLater = 0.12;
 
-int framesSince(double at, double now) { return int(std::floor((now - at) / kFrame + 0.5)); }
+/// 1 in the very picture where something begins.
+float picture(double began, double now) { return float((now - began) / kFrame) + 1; }
 
 } // namespace
 
@@ -228,7 +245,10 @@ struct NekoCore {
     int day = 0;
     int64_t count = 0;
 
-    explicit NekoCore(uint32_t seed) : rng(seed) { seat(); }
+    explicit NekoCore(uint32_t seed) : rng(seed) {
+        pressed.reserve(64); // more than fingers can do between two ticks: it stays where it is, and is wiped there
+        seat();
+    }
 
     float random(float a, float b) { return std::uniform_real_distribution<float>(a, b)(rng); }
 
@@ -236,10 +256,14 @@ struct NekoCore {
         int n = 0, i = 0;
         for (auto &c : cats) n += c.on;
         for (auto &c : cats)
-            if (c.on) {
-                c.x = (motion::sceneW - motion::side - float(n - 1) * motion::gap) / 2 + float(i) * motion::gap;
-                c.rank = i++;
-            }
+            if (c.on) c.rank = i++;
+        i = 0;
+        for (int b : motion::fromLeft) {
+            Cat &c = cats[size_t(b)];
+            if (!c.on) continue;
+            c.at = motion::middle + motion::step * (float(i) - float(n - 1) / 2);
+            c.place = i++;
+        }
     }
 
     // ── Moods ──
@@ -247,7 +271,7 @@ struct NekoCore {
         return c.mood == Mood::YAWNING ? motion::stretch * std::sin(kPi * smooth(float((now - c.since) / kYawn))) : 0;
     }
     void feel(Cat &c, Mood mood) {
-        c.land.at -= stretched(c); // when something comes in between, what is left of it dies away
+        c.bob.at -= stretched(c); // when something comes in between, what is left of it dies away
         c.mood = mood;
         c.since = now;
     }
@@ -255,27 +279,9 @@ struct NekoCore {
         if (c.mood != Mood::AWAKE) feel(c, Mood::AWAKE);
         c.wakeAt = 0;
     }
-    void wake(Cat &c) {
-        sitUp(c);
-        c.purrUntil = now;
-        c.down.knock(c.startled ? -2.6f : -1.2f, motion::down); // up with a start, or just up
-        turn(c, SIT, kWakeUp);
-    }
 
     // ── Sitting, lying down, sitting up again ──
-    bool settled(const Cat &c) const { return now - c.turned >= c.takes; }
-    void turn(Cat &c, int pose, double takes) {
-        if (c.pose == pose) return;
-        c.pose = pose;
-        c.from = c.height;
-        c.turned = now;
-        c.takes = takes;
-        c.landAt = pose == ASLEEP ? 0 : now + takes * 0.82;
-        c.landing = pose == LIE ? 1 : -0.6f;
-        for (int &paw : c.paws) paw = -1;
-        for (Press &p : c.keys)
-            if (p.hand == Press::THERE) p.hand = Press::WAITS;
-    }
+    bool settled(const Cat &c) const { return c.way == (c.pose == SIT ? 0 : kWay); }
     /// What this speed is typed like.
     void judge() {
         if (wanted == SIT) {
@@ -292,80 +298,81 @@ struct NekoCore {
             wantedAt = now;
         }
     }
-    void change(Cat &c, int breed) {
-        if (c.wakeAt > 0 && now >= c.wakeAt) wake(c);
+    void change(Cat &c, int breed, float dt) {
+        if (c.wakeAt > 0 && now >= c.wakeAt) {
+            sitUp(c);
+            c.purrUntil = now;
+            c.bob.knock(c.startled ? -2.6f : -1.2f, motion::bob); // up with a start, or just up
+        }
         if (c.mood == Mood::YAWNING && now - c.since >= kYawn) sitUp(c);
         if (!c.asleep() && !isPrivate && idle >= kSleepAfter[breed]) {
             feel(c, Mood::DROWSY);
             c.purrUntil = now + 25;
-            turn(c, LIE, kSitUp);
         }
-        if (c.mood == Mood::DROWSY && c.pose == LIE && now - c.since > kDoze) turn(c, ASLEEP, kChinDown); // the eyes are shut already
-        if (c.mood == Mood::DROWSY && c.pose == ASLEEP && settled(c)) feel(c, Mood::ASLEEP);
-        if (!c.asleep() && c.pose != wanted && now >= wantedAt + c.rank * kApart * kFrame) turn(c, wanted, wanted == LIE ? kLieDown : kSitUp);
-        c.height = mix(c.from, float(c.pose), smooth(float((now - c.turned) / c.takes)));
-        if (c.landAt > 0 && now >= c.landAt) {
-            c.land.knock(c.landing, motion::land);
-            c.landAt = 0;
+        if (c.mood == Mood::DROWSY && now - c.since > kDoze) feel(c, Mood::ASLEEP);
+        int pose = c.asleep() ? int(LIE) : wanted;
+        if (c.pose != pose && (c.asleep() || now >= wantedAt + c.rank * kApart * kFrame)) {
+            c.pose = pose;
+            c.from = c.way;
+            c.turned = now;
         }
+        float gone = picture(c.turned, now);
+        c.way = c.pose == LIE ? std::min(kWay, c.from + gone) : std::max(0.f, c.from - gone);
+        float more = dt / float(kChinDown);
+        c.nod = clamp01(c.mood == Mood::ASLEEP ? c.nod + more : c.nod - more);
     }
 
     // ── Keys and paws ──
-    int posture(const Cat &c) const { return c.pose == SIT ? SIT : LIE; }
-    bool isDown(const Press &p) const { return p.on && !p.lifted && !(p.again && framesSince(p.at, now) < 1); }
-    void press(Cat &c, int key) {
-        Press &p = c.keys[key];
-        bool again = isDown(p);
-        p = {};
-        p.on = true;
-        p.again = again;
-        p.at = now;
-        p.least = kPressed[posture(c)];
+    void move(Cat &c, Leg &l) {
+        float f = picture(l.began, now), all = l.again ? 3 : 2; // pictures it takes to press a key all the way
+        if (!l.next.empty() && f > all + 0.5f) {
+            l.from = l.key;
+            l.key = l.next.front();
+            l.next.pop_front();
+            l.again = l.from == l.key && l.high < 0;
+            l.start = l.high;
+            l.began = now;
+            l.lifted = 0;
+            f = 1;
+            all = l.again ? 3 : 2;
+        }
+        const float down = -1, first = down * 0.35f; // the key gives way in the first picture
+        l.along = l.from == l.key ? 1 : f < 1 ? 0.75f * f : std::min(1.f, 0.75f + 0.25f * (f - 1)); // it slides in on the last bit
+        if (!l.lifted && f > std::max(all, kPressed[c.pose]) + 0.5f && !held[size_t(l.key)]) {
+            l.lifted = now;
+        }
+        if (l.lifted) {
+            float up = picture(l.lifted, now), rise = kRise[c.pose];
+            l.high = up < rise ? mix(down, 1, easeOut(up / rise)) : 1 - smooth((up - rise) / kFall[c.pose]);
+        } else {
+            float g = f - (all - 2);
+            l.high = g < 0 ? mix(l.start, 0.1f, f) : g < 1 ? mix(l.again ? 0.1f : l.start, first, g) : mix(first, down, std::min(1.f, g - 1));
+        }
     }
-    /// The paw at this key goes elsewhere.
-    void leave(Cat &c, int key) {
-        for (int &paw : c.paws)
-            if (paw == key) paw = -1;
-        c.keys[key].hand = Press::GONE;
-        c.keys[key].left = true;
-        c.keys[key].least = kPassed;
+    bool rests(const Cat &c, const Leg &l) const {
+        if (!l.next.empty()) return false;
+        return l.lifted ? picture(l.lifted, now) >= kRise[c.pose] + kFall[c.pose] : picture(l.began, now) > kPressed[c.pose] + 1 && held[size_t(l.key)];
     }
-    void reach(Cat &c, int key) {
-        int &paw = c.paws[motion::paws[key]];
-        if (paw >= 0 && paw != key) leave(c, paw);
-        paw = key;
-        c.keys[key].hand = Press::THERE;
-    }
-    void moveKeys(Cat &c) {
+    void moveKeys(Cat &c, float dt) {
         for (; !c.coming.empty() && c.coming.front().at <= now + kFrame / 4; c.coming.pop_front()) {
             int key = c.coming.front().key;
-            press(c, key != kClick ? key : c.pose == SIT ? KEYS / 2 : KEYS - 1);
+            if (key == kClick) key = c.legs[RIGHT].key; // wherever that paw is
+            auto &next = c.legs[motion::keys[key].paw].next;
+            next.push_back(key);
+            if (next.size() > kWaiting) next.pop_front();
         }
-        for (int n = 0; n < KEYS && settled(c) && c.pose != ASLEEP; n++) { // the last press has the last word about where a paw is
-            int next = -1;
-            for (int key = 0; key < KEYS; key++) {
-                const Press &p = c.keys[key];
-                if (p.on && p.hand == Press::WAITS && (next < 0 || p.at < c.keys[next].at)) next = key;
-            }
-            if (next < 0) break;
-            if (c.keys[next].at >= c.turned + kPawsFrom || held[size_t(next)]) reach(c, next);
-            else c.keys[next].hand = Press::GONE;
+        for (float &d : c.depths) d = std::max(0.f, d - dt / float(kFrame) / 2); // up again, once nothing is on it
+        float deepest = 0;
+        Vec lean{0, 0};
+        for (Leg &l : c.legs) {
+            move(c, l);
+            c.depths[l.key] = std::max(0.f, -l.high);
+            if (c.pose == SIT) lean = lean + mix(motion::keys[l.from].lean, motion::keys[l.key].lean, l.along);
         }
-        for (int key = 0; key < KEYS; key++) {
-            Press &p = c.keys[key];
-            if (!p.on) continue;
-            if (!p.felt && framesSince(p.at, now) >= 1) {
-                p.felt = true;
-                c.down.knock(1, motion::down);
-                c.aside.knock(KEYS > 1 ? 2.f * float(key) / (KEYS - 1) - 1 : 0, motion::aside);
-            }
-            if (!p.lifted && framesSince(p.at, now) > p.least && (p.left || !held[size_t(key)])) p.lifted = now;
-            if (p.lifted && framesSince(p.lifted, now) >= kLeaving[posture(c)]) {
-                for (int &paw : c.paws)
-                    if (paw == key) paw = -1;
-                p = {};
-            }
-        }
+        for (float d : c.depths) deepest = std::max(deepest, d);
+        const float soon = 1 - std::exp(-42 * dt);
+        c.pushed = mix(c.pushed, deepest, soon);
+        c.lean = mix(c.lean, lean, soon);
     }
 
     // ── What the person does ──
@@ -390,6 +397,7 @@ struct NekoCore {
         releaseKeys();
         for (Cat &c : cats) {
             c.coming.clear();
+            for (Leg &l : c.legs) l.next.clear();
             if (c.mood == Mood::YAWNING) sitUp(c);
         }
         draw(); // nothing may still point at the letters
@@ -440,9 +448,9 @@ struct NekoCore {
         for (Cat &c : cats) n += c.on;
         Vec at = motion::keys[p.key].letter;
         Letter &l = letters[size_t(p.key)];
-        l = {{}, {0, motion::squareY + at.y}, now, now - l.born < kLetterLife ? 0.85f : 0.55f};
+        l = {{}, at, now, now - l.born < kLetterLife ? 0.85f : 0.55f};
         for (Cat &c : cats)
-            if (c.on && c.rank == (n - 1) / 2) l.at.x = c.x + at.x; // in front of the one in the middle
+            if (c.on && c.place == (n - 1) / 2) l.at = c.at + at; // in front of the one in the middle
         std::snprintf(l.shows, sizeof l.shows, "%s", p.shows);
     }
 
@@ -450,11 +458,10 @@ struct NekoCore {
     /// One beside each ear, where they rise past nothing of the cat.
     void sparkle(int image, int b) {
         const Cat &c = cats[size_t(b)];
-        const auto &places = motion::sparks[b][c.height > 1];
+        const Look *looks = motion::cats[b].looks;
         for (int side : {LEFT, RIGHT}) {
-            Vec a = places[0][side], z = places[1][side];
-            float k = c.height > 1 ? c.height - 1 : c.height;
-            fx.push_back({image, {c.x + mix(a.x, z.x, k), motion::squareY + mix(a.y, z.y, k)}, kFxPx * (side == LEFT ? kFxSmaller : 1), now + (side == LEFT ? kFxLater : 0)});
+            Vec at = c.at + mix(looks[SIT].sparks[side], looks[LIE].sparks[side], c.way / kWay);
+            fx.push_back({image, at, kFxPx * (side == LEFT ? kFxSmaller : 1), now + (side == LEFT ? kFxLater : 0)});
         }
     }
     void pet(int b) {
@@ -468,7 +475,7 @@ struct NekoCore {
             return;
         }
         sounds.push_back(b * 2 + (random(0, 1) < 0.5f));
-        c.down.knock(0.8f, motion::down);
+        c.bob.knock(0.8f, motion::bob);
         sitUp(c);
         idle = 0;
         nextYawn = kRestAfter;
@@ -488,22 +495,28 @@ struct NekoCore {
         hoverY = y;
     }
 
-    // ── Eyes ──
-    /// Where each picture has its eyes, as a height between sitting (0), lying (1) and asleep (2).
-    static std::array<float, LOOKS> heights(int b) {
-        const auto &eyes = motion::eyes[b];
-        std::array<float, LOOKS> all{};
-        for (int i = 0; i < SLEEPING; i++) all[size_t(i)] = (eyes[i].y - eyes[SITTING].y) / (eyes[LYING].y - eyes[SITTING].y);
-        all[SLEEPING] = 2;
-        return all;
-    }
-    static Eyes eyesAt(int b, float height) {
-        auto all = heights(b);
-        size_t i = 1;
-        while (i < SLEEPING && height > all[i]) i++;
-        const Eyes &a = motion::eyes[b][i - 1], &z = motion::eyes[b][i];
-        float k = clamp01((height - all[i - 1]) / (all[i] - all[i - 1]));
-        return {mix(a.x, z.x, k), mix(a.y, z.y, k), mix(a.apart, z.apart, k)};
+    // ── Where its body and its head are ──
+    struct Shape { int pose; Mat body, head; };
+    /// Between sitting and lying the body is pressed flat and springs back. The two sets of pictures meet with their eyes near one
+    /// place; right at it the cat would stand still for a picture.
+    Shape shape(int b) const {
+        const Cat &c = cats[size_t(b)];
+        const int pose = c.way > kCrouch + 0.5f ? LIE : SIT;
+        const Vec eyes = motion::cats[b].looks[pose].eyes, off = motion::cats[b].meet - eyes;
+        const float a = pose == SIT ? smooth(c.way / kCrouch) : 0; // of the way there, sitting
+        float breath = motion::breath * std::sin(float(std::fmod(now, 2 * kPi / 2.2)) * 2.2f) * (c.mood == Mood::ASLEEP ? 1.6f : 1);
+        // The head goes there, the ground stays, and the body leans and gives way in between.
+        const Vec to = (pose == SIT ? c.lean * (1 - a) : Vec{0, 0}) + Vec{0, motion::dip * c.pushed + c.bob.at + breath - stretched(c)};
+        const float tall = motion::stands.y - motion::neck, nod = smooth(c.nod);
+        const Mat head = Mat::move(to + motion::nod * nod);
+        const Mat body = Mat{1, 0, -to.x / tall, 1 - to.y / tall, motion::stands.y * to.x / tall, motion::stands.y * to.y / tall};
+        if (pose == SIT) {
+            return {pose, body * Mat::scale(1 + 0.05f * a, 1 - 0.14f * a, motion::stands), head * Mat::move(off.x * a, off.y * a) * Mat::scale(1 + 0.05f * a, 1 + 0.02f * a, eyes)};
+        }
+        float u = (c.way - kCrouch) / (kWay - kCrouch), yet = std::pow(std::max(0.f, 1 - u / 0.62f), 1.6f);
+        float over = 0.04f * std::sin(kPi * clamp01((u - 0.4f) / 0.6f)); // it springs back a little too far
+        return {pose, body * Mat::scale(1 + 0.03f * yet, 1 - 0.08f * yet + over, motion::stands),
+                head * Mat::move(off.x * yet, off.y * yet - over * tall * 0.34f) * Mat::scale(1 - 0.05f * yet, 1 - 0.03f * yet, eyes)};
     }
     bool happy(const Cat &c) const {
         if (isPrivate) return false;
@@ -513,8 +526,8 @@ struct NekoCore {
     Vec lookAt(int b) const {
         const Cat &c = cats[size_t(b)];
         if (!pointerKnown || isPrivate || c.mood != Mood::AWAKE || !settled(c) || happy(c)) return {0, 0};
-        Eyes eyes = eyesAt(b, c.height);
-        float dx = pointer.x - c.x - eyes.x, dy = pointer.y - motion::squareY - eyes.y;
+        Vec eyes = motion::cats[b].looks[c.pose].eyes;
+        float dx = pointer.x - c.at.x - eyes.x, dy = pointer.y - c.at.y - eyes.y;
         float away = std::sqrt(dx * dx + dy * dy + motion::nearby * motion::nearby);
         return {motion::gaze.x * dx / away, motion::gaze.y * dy / away};
     }
@@ -555,11 +568,9 @@ struct NekoCore {
             Cat &c = cats[size_t(b)];
             c.rub = std::max(0.f, c.rub - float(dt) * 120);
             if (!c.on) continue;
-            change(c, b);
-            moveKeys(c);
-            c.down.step(float(dt), motion::down);
-            c.aside.step(float(dt), motion::aside);
-            c.land.step(float(dt), motion::land);
+            change(c, b, float(dt));
+            moveKeys(c, float(dt));
+            c.bob.step(float(dt), motion::bob);
             Vec want = lookAt(b);
             float k = 1 - std::exp(-12 * float(dt));
             c.gaze = {mix(c.gaze.x, want.x, k), mix(c.gaze.y, want.y, k)};
@@ -567,12 +578,8 @@ struct NekoCore {
                 c.blinkAt = now;
                 c.nextBlink = now + random(2.5f, 6);
             }
-            moving = moving || c.down.moving() || c.aside.moving() || c.land.moving() || !settled(c) || !c.coming.empty() || c.wakeAt > 0 ||
-                     c.mood == Mood::YAWNING || c.mood == Mood::DROWSY || std::hypot(want.x - c.gaze.x, want.y - c.gaze.y) > 0.1f;
-            for (int key = 0; key < KEYS; key++) {
-                const Press &p = c.keys[key];
-                moving = moving || (p.on && (p.lifted || !held[size_t(key)] || now - p.at < 0.2));
-            }
+            moving = moving || c.bob.moving() || !settled(c) || !c.coming.empty() || c.wakeAt > 0 || c.mood == Mood::YAWNING || c.mood == Mood::DROWSY ||
+                     (c.nod > 0 && c.nod < 1) || !rests(c, c.legs[LEFT]) || !rests(c, c.legs[RIGHT]) || std::hypot(want.x - c.gaze.x, want.y - c.gaze.y) > 0.1f;
         }
         if (!isPrivate && idle >= kRestAfter && idle >= nextYawn) {
             nextYawn = idle + random(9, 20);
@@ -599,67 +606,66 @@ struct NekoCore {
     }
 
     // ── Drawing ──
-    void add(int image, const Mat &m, float alpha, int who, float from, float to) {
-        sprites.push_back({image, m.a, m.b, m.c, m.d, m.tx, m.ty, alpha, from, to, nullptr, 0, 0});
+    void add(int image, const Mat &m, float alpha, int who) {
+        sprites.push_back({image, m.a, m.b, m.c, m.d, m.tx, m.ty, alpha, nullptr, 0, 0});
         owner.push_back(who);
     }
-    void add(int image, const Mat &m, float alpha, int who) { add(image, m, alpha, who, 0, float(images[size_t(image)].h)); }
-    void part(int image, const Mat &square, int who) { add(image, square * Mat::move(library().at[size_t(image)]), 1, who); }
-
-    /// A piece of a cat, cut into rows that each go their own way. Neighbours meet exactly, so no gap shows.
-    void bent(int image, const Mat &square, const Bend &bend, int who) {
-        const int rows = std::min(48, std::max(8, int(std::fabs(bend.wider) * 700))); // widths go in steps, too small to see
-        const Vec at = library().at[size_t(image)];
-        const float bottom = at.y + float(images[size_t(image)].h);
-        auto edge = [&](int i) { return mix(motion::whole, bend.still, float(i) / float(rows)); };
-        for (int i = -1; i <= rows; i++) {                 // on the screen the cuts are always at the same heights
-            float y0 = edge(std::max(i, 0)), y1 = edge(std::min(i + 1, rows)), w0 = bend.share(y0), w1 = bend.share(y1);
-            float p0 = y0 - w0 * bend.y, p1 = y1 - w1 * bend.y; // the same heights in the picture
-            float from = std::max(at.y, i < 0 ? -1e6f : p0), to = std::min(bottom, i == rows ? 1e6f : p1);
-            if (from >= to) continue;
-            float tall = i < 0 || i == rows ? 1 : (y1 - y0) / (p1 - p0), more = i < 0 || i == rows ? 0 : (w1 - w0) / (p1 - p0);
-            float wide = 1 / (1 - (w0 + w1) / 2 * bend.wider), side = (w0 - more * p0) * bend.x + bend.around * (1 - 1 / wide) * -1;
-            Mat m{wide, 0, wide * more * bend.x, tall, wide * side, y0 - tall * p0};
-            add(image, square * m * Mat::move(at), 1, who, from - at.y, to - at.y);
-        }
-    }
+    void part(int image, const Mat &m, int who) { add(image, m * Mat::move(library().at[size_t(image)]), 1, who); }
 
     void drawCat(int b) {
         const Cat &c = cats[size_t(b)];
-        const Mat square = Mat::move(c.x, motion::squareY);
-        part(library().shadow, square, NK_HIT_NONE);
-        part(library().keyboard, square, NK_HIT_KEYBOARD);
-        for (int k = 0; k < KEYS; k++) part(library().keys[k][isDown(c.keys[k])], square, NK_HIT_KEYBOARD);
-
-        // The picture that is nearest to where the head is, moved the rest of the way. Those between have open eyes: not at a password.
-        auto all = heights(b);
-        int look = SITTING;
-        for (int i = 1; i < LOOKS; i++)
-            if (!(isPrivate && i < LYING) && std::fabs(all[size_t(i)] - c.height) < std::fabs(all[size_t(look)] - c.height)) look = i;
-        const Eyes &are = motion::eyes[b][look];
-        Eyes want = eyesAt(b, c.height);
-        float t = float(now - c.since), breath = std::sin(float(std::fmod(now, 2 * kPi / 2.2)) * 2.2f);
-        Bend bend{0, 0, 0, want.x, look == SLEEPING ? motion::asleep : c.height > 1 ? motion::dozing : motion::still};
-        float full = bend.share(want.y); // so that the eyes get all of it
-        bend.x = (want.x - are.x) / full + c.aside.at;
-        bend.y = (want.y - are.y) / full + c.down.at + c.land.at;
-        bend.wider = (1 - are.apart / want.apart) / full;
-        bend.y += motion::breath * breath * (c.mood == Mood::ASLEEP ? 1.6f : 1) - stretched(c);
-        if (library().whole[b][look] >= 0) return bent(library().whole[b][look], square, bend, b);
-
-        int pose = look == SITTING ? SIT : LIE;
-        const int *has = library().cats[b][pose];
-        Mat face = square * Mat::move(c.gaze);
+        const Library &all = library();
+        const Shape is = shape(b);
+        const Posture &posture = motion::postures[is.pose];
+        const Breed &breed = motion::cats[b];
+        const Mat square = Mat::move(c.at), body = square * is.body, head = square * is.head, face = head * Mat::move(c.gaze);
+        float t = float(now - c.since);
         bool yawns = c.mood == Mood::YAWNING && t > 0.35f && t < 1.45f, smiles = happy(c) && !c.asleep();
         bool shut = isPrivate || c.asleep() || c.mood == Mood::YAWNING || now - c.blinkAt < kBlink;
-        bent(has[BODY], square, bend, b);
-        bent(has[smiles ? EYES_JOY : shut ? EYES_BLINK : EYES], face, bend, b);
-        bent(has[smiles || yawns ? MOUTH_JOY : MOUTH], face, bend, b);
-        for (int p = 0; p < PAWS; p++) {
-            int key = c.paws[p];
-            bool there = key >= 0 && !c.keys[key].lifted && framesSince(c.keys[key].at, now) >= 1;
-            bent(has[key < 0 ? REST + p : (there ? DOWN : UP) + key], square, bend, b);
+        for (const Layer *l = posture.order; *l != LAYERS; l++) {
+            int image = all.layers[b][is.pose][*l];
+            switch (*l) {
+            case KEY1: case KEY2: case KEY3: {
+                const CatsKey &key = motion::keys[*l - KEY1];
+                part(image, square * Mat::move(key.press * c.depths[*l - KEY1]), NK_HIT_KEYBOARD);
+                break;
+            }
+            case BASE: case FRONT: part(image, square, NK_HIT_KEYBOARD); break;
+            case BODY: part(image, body, b); break;
+            case LEFT_PAW: case LEFT_PAW_LINE: case RIGHT_PAW: case RIGHT_PAW_LINE: {
+                part(image, square * Mat::move(sole(c, c.legs[*l >= RIGHT_ARM_LINE]) - motion::sole), b);
+                break;
+            }
+            case LEFT_ARM: case LEFT_ARM_LINE: case RIGHT_ARM: case RIGHT_ARM_LINE: {
+                const int side = *l >= RIGHT_ARM_LINE;
+                const Vec ankle = sole(c, c.legs[side]) + motion::ankle, arm = breed.looks[is.pose].arms[side];
+                part(image, square * reach(ankle, posture.turns ? shoulder(is.body, arm, c.legs[side], breed.follows[side]) : ankle + arm), b);
+                break;
+            }
+            case HEAD: part(image, head, b); break;
+            case CHIN: if (c.way > 1.5f) part(image, head, b); break; // the line of it, on its way down
+            case EYES: part(all.eyes[b][is.pose][smiles ? JOY : shut ? BLINK : OPEN], face, b); break;
+            case MOUTH: part(smiles || yawns ? all.smile[b][is.pose] : image, face, b); break;
+            case LAYERS: break;
+            }
         }
+    }
+    /// Where the middle of a paw's sole is. On its way to the key next to its own it swings out a little.
+    static Vec sole(const Cat &c, const Leg &l) {
+        const CatsKey &a = motion::keys[l.from], &z = motion::keys[l.key];
+        const Vec lift = mix(motion::postures[SIT].lift, motion::postures[LIE].lift, c.way / kWay);
+        return mix(a.foot, z.foot, l.along) + motion::swerve * (4 * l.along * (1 - l.along)) + (l.high > 0 ? lift * l.high : z.press * -l.high);
+    }
+    /// Up and down it goes with the body, but aside only in part, and as far as the paw takes it.
+    static Vec shoulder(const Mat &body, Vec at, const Leg &l, float follows) {
+        const Vec with = body * at, pulled = mix(motion::keys[l.from].shoulder, motion::keys[l.key].shoulder, l.along);
+        return Vec{mix(at.x, with.x, follows), with.y} + pulled;
+    }
+    /// Turns the picture of an arm so that it goes from the ankle to the shoulder, and makes it as long as that; it is always as thick.
+    static Mat reach(Vec ankle, Vec shoulder) {
+        const Vec is = motion::shoulder - motion::sole, to = shoulder - ankle; // in the picture it stands upright
+        const float all = std::hypot(to.x, to.y), k = all / -is.y;
+        return Mat{-to.y / all, to.x / all, -to.x / all * k, -to.y / all * k, ankle.x, ankle.y} * Mat::move(motion::sole * -1);
     }
 
     void drawLetter(const Letter &l) {
@@ -671,15 +677,19 @@ struct NekoCore {
         float wide = 0; // in letter heights; the letters of East Asia are wider
         for (const char *c = l.shows; *c; c++) wide += (*c & 0xC0) == 0x80 ? 0 : *c & 0x80 ? 1 : 0.68f;
         m = m * Mat::move(0, -float(cap.h) * 0.045f);
-        sprites.push_back({NK_TEXT, m.a, m.b, m.c, m.d, m.tx, m.ty, alpha, 0, 0, l.shows, float(cap.w) * std::min(0.55f, 0.76f / wide), 0x342248});
+        sprites.push_back({NK_TEXT, m.a, m.b, m.c, m.d, m.tx, m.ty, alpha, l.shows, float(cap.w) * std::min(0.55f, 0.76f / wide), 0x342248});
         owner.push_back(NK_HIT_NONE);
     }
 
     void draw() {
         sprites.clear();
         owner.clear();
-        for (int b = 0; b < NK_BREEDS; b++)
+        for (const Cat &c : cats)
+            if (c.on) part(library().shadow, Mat::move(c.at), NK_HIT_NONE);
+        for (int i = 0; i < NK_BREEDS; i++) { // whoever is further down is in front
+            int b = motion::fromLeft[motion::step.y < 0 ? NK_BREEDS - 1 - i : i];
             if (cats[size_t(b)].on) drawCat(b);
+        }
         for (const Letter &l : letters)
             if (now - l.born < kLetterLife) drawLetter(l);
         for (const Particle &p : fx) {
@@ -750,13 +760,13 @@ NkRect nk_content(const NekoCore *c) {
     for (int i = 0; i < NK_BREEDS; i++) {
         const Cat &cat = c->cats[size_t(i)];
         if (!cat.on) continue;
-        for (int image : {library().keyboard, library().cats[i][SIT][BODY], library().cats[i][LIE][BODY]}) {
+        for (int image : {library().layers[i][SIT][BASE], library().layers[i][SIT][BODY], library().layers[i][SIT][HEAD], library().layers[i][LIE][BODY], library().layers[i][LIE][HEAD]}) {
             const Image &im = c->images[size_t(image)];
             Vec at = library().at[size_t(image)];
-            l = std::min(l, double(cat.x + at.x));
-            r = std::max(r, double(cat.x + at.x) + im.w);
-            t = std::min(t, double(motion::squareY + at.y));
-            b = std::max(b, double(motion::squareY + at.y) + im.h);
+            l = std::min(l, double(cat.at.x + at.x));
+            r = std::max(r, double(cat.at.x + at.x) + im.w);
+            t = std::min(t, double(cat.at.y + at.y));
+            b = std::max(b, double(cat.at.y + at.y) + im.h);
         }
     }
     return {l, t, r - l, b - t};
@@ -798,7 +808,7 @@ int nk_hit(const NekoCore *c, double x, double y) {
         const Image &im = c->images[size_t(s.image)];
         double det = double(s.a) * s.d - double(s.b) * s.c, px = x - s.tx, py = y - s.ty;
         double u = (s.d * px - s.c * py) / det, v = (s.a * py - s.b * px) / det;
-        if (u < 0 || v < s.from || u >= im.w || v >= s.to) continue;
+        if (u < 0 || v < 0 || u >= im.w || v >= im.h) continue;
         if (im.mask[size_t(int(v) / Image::kCell * im.columns() + int(u) / Image::kCell)] >= 32) return c->owner[i];
     }
     return NK_HIT_NONE;
@@ -834,9 +844,8 @@ void nk_pose_for_card(NekoCore *c) {
     nk_set_cats(c, 7);
     c->now = 100;
     for (Cat &cat : c->cats) cat.happyUntil = 1000;
-    c->press(c->cats[NK_RUSSIAN], 0); // caught in the middle of a press
-    c->reach(c->cats[NK_RUSSIAN], 0);
-    c->now += 0.05;
+    Cat &cat = c->cats[NK_RUSSIAN]; // caught in the middle of a press
+    cat.legs[LEFT].high = -(cat.depths[0] = 1);
     c->draw();
 }
 

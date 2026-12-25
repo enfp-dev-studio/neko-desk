@@ -40,7 +40,7 @@ enum Card {
         pictures.describe(to: core)
         nk_pose_for_card(core)
         let content = nk_content(core)
-        let k = 980 / content.w
+        let k = min(980 / content.w, 470 / content.h) // between the number and the strip
         ctx.translateBy(x: CGFloat(side) / 2 - (content.x + content.w / 2) * k, y: 270 - (nk_scene_height() - content.y - content.h) * k)
         ctx.scaleBy(x: k, y: k)
         for sprite in sprites(of: core) {
@@ -48,8 +48,6 @@ enum Card {
             ctx.saveGState()
             ctx.setAlpha(CGFloat(sprite.alpha))
             ctx.concatenate(sprite.upright(height: CGFloat(image.height)))
-            ctx.setShouldAntialias(false) // or the edges that rows of a picture share would show
-            ctx.clip(to: CGRect(x: 0, y: CGFloat(image.height) - CGFloat(sprite.to), width: CGFloat(image.width), height: CGFloat(sprite.to - sprite.from)))
             ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
             ctx.restoreGState()
         }

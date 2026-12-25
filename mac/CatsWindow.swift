@@ -67,7 +67,6 @@ final class SceneView: NSView {
             if i == layers.count {
                 let layer = CALayer()
                 layer.anchorPoint = .zero
-                layer.edgeAntialiasingMask = [] // or the edges that rows of a picture share would show
                 root.addSublayer(layer)
                 layers.append(layer)
                 shown.append(nil)
@@ -95,15 +94,13 @@ final class SceneView: NSView {
                 let image = Pictures.write(word, size: CGFloat(sprite.size), color: sprite.color, pixels: pixels)
                 layer.bounds = CGRect(x: 0, y: 0, width: CGFloat(image.width) / pixels, height: CGFloat(image.height) / pixels)
                 layer.contents = image
-                layer.contentsRect = CGRect(x: 0, y: 0, width: 1, height: 1)
             }
         } else {
-            fresh = old?.sprite.image != sprite.image || old!.sprite.from != sprite.from || old!.sprite.to != sprite.to
+            fresh = old?.sprite.image != sprite.image
             if fresh {
-                let original = pictures.originals[Int(sprite.image)], h = CGFloat(original.height), rows = CGFloat(sprite.to - sprite.from)
-                layer.bounds = CGRect(x: 0, y: 0, width: CGFloat(original.width), height: rows)
-                layer.contentsRect = CGRect(x: 0, y: 1 - CGFloat(sprite.to) / h, width: 1, height: rows / h)
-                if old?.sprite.image != sprite.image { layer.contents = pictures.scaled[Int(sprite.image)] }
+                let original = pictures.originals[Int(sprite.image)]
+                layer.bounds = CGRect(x: 0, y: 0, width: original.width, height: original.height)
+                layer.contents = pictures.scaled[Int(sprite.image)]
             }
         }
         if fresh || old!.sprite.transform != sprite.transform {
@@ -112,7 +109,7 @@ final class SceneView: NSView {
                 let middle = CGAffineTransform(translationX: -layer.bounds.midX, y: layer.bounds.midY)
                 layer.setAffineTransform(middle.concatenating(sprite.upright(height: layer.bounds.height)))
             } else {
-                layer.setAffineTransform(sprite.upright(height: CGFloat(sprite.to)))
+                layer.setAffineTransform(sprite.upright(height: layer.bounds.height))
             }
         }
         if old?.sprite.alpha != sprite.alpha { layer.opacity = sprite.alpha }

@@ -73,24 +73,27 @@ enum Scene {
         } as! Double
     }
     private static func point(_ x: Double, _ y: Double) -> CGPoint { // on the cat's own square
-        CGPoint(x: ((number("scene.w") - number("square.side")) / 2 + x) / number("scene.w"), y: (number("square.y") + y) / number("scene.h"))
+        CGPoint(x: (number("scene.middle.0") + x) / number("scene.w"), y: (number("scene.middle.1") + y) / number("scene.h"))
     }
     /// The cat and its keyboard, without the room around them.
-    static let content = ["scene/keyboard/base", "scene/cheese/sit/body", "scene/cheese/lie/body"].reduce(CGRect.null) { all, name in
+    static let content = ["keyboard/base", "cheese/sit/body", "cheese/sit/head", "cheese/lie/body", "cheese/lie/head"].map { "scene/" + $0 }.reduce(CGRect.null) { all, name in
         let place = places[name]!, picture = NSImageRep(contentsOfFile: "assets/\(name).png")!
         return all.union(CGRect(origin: point(place[0], place[1]),
                                 size: CGSize(width: Double(picture.pixelsWide) / number("scene.w"), height: Double(picture.pixelsHigh) / number("scene.h"))))
     }
-    static func content(in window: CGRect) -> CGRect {
-        CGRect(x: window.minX + content.minX * window.width, y: window.minY + content.minY * window.height,
-               width: content.width * window.width, height: content.height * window.height)
+    static func content(in window: CGRect) -> CGRect { place(content, in: window) }
+    static func place(_ r: CGRect, in window: CGRect) -> CGRect {
+        CGRect(x: window.minX + r.minX * window.width, y: window.minY + r.minY * window.height, width: r.width * window.width, height: r.height * window.height)
     }
     /// The cat is here whether it sits or lies.
-    static let cat = point(number("eyes.cheese.lie.0"), number("eyes.cheese.lie.1"))
+    static let cat = point(number("cats.cheese.lie.eyes.0"), number("cats.cheese.lie.eyes.1"))
     /// And here, on the forehead, only while it sits.
-    static let forehead = point(number("eyes.cheese.sit.0"), number("eyes.cheese.sit.1") - 45)
-    /// The part of the keys that only changes when one goes down, above the letters that pop up.
-    static let keys = (point(0, places["scene/keyboard/key1_down"]![1]).y, point(0, number("keys.0.letter.1") - 70).y)
+    static let forehead = point(number("cats.cheese.sit.eyes.0"), number("cats.cheese.sit.eyes.1") - 45)
+    /// Under the paw on each of the keys: nothing moves there but paws and keys, not even when the cat breathes. (Its arms do, further up.)
+    static let keys = (0..<3).map { key -> CGRect in
+        let from = point(number("keys.\(key).foot.0") - 28, number("keys.\(key).foot.1") + 8), to = point(number("keys.\(key).foot.0") + 28, number("keys.\(key).foot.1") + 24)
+        return CGRect(x: from.x, y: from.y, width: to.x - from.x, height: to.y - from.y)
+    }
 }
 
 func windows() -> [(id: CGWindowID, name: String, frame: CGRect, alpha: Double)] {
@@ -181,7 +184,8 @@ func measure(film: String, into result: String) async throws {
     failures = results["failures"] as! [String]
     func rect(_ name: String) -> CGRect { let v = results[name] as! [Double]; return CGRect(x: v[0], y: v[1], width: v[2], height: v[3]) }
     let cats = rect("window at"), marks = rect("squares at"), screen = rect("screen")
-    let keyboard = CGRect(x: cats.minX, y: cats.minY + cats.height * Scene.keys.0, width: cats.width, height: cats.height * (Scene.keys.1 - Scene.keys.0))
+    let filmed = cats.intersection(screen) // the empty edges of the window may be outside
+    let underPaws = Scene.keys.map { Scene.place($0, in: cats) }
     let forehead = CGPoint(x: cats.minX + cats.width * Scene.forehead.x, y: cats.minY + cats.height * Scene.forehead.y)
 
     let asset = AVURLAsset(url: URL(fileURLWithPath: film))
@@ -206,10 +210,10 @@ func measure(film: String, into result: String) async throws {
             let p = Int((y * k).rounded()) * row + Int((x * k).rounded()) * 4
             return (Int(bytes[p + 2]), Int(bytes[p + 1]), Int(bytes[p]))
         }
-        func green(_ r: CGRect) -> [UInt8] { // every other pixel is plenty
+        func green(_ r: CGRect, every n: Int) -> [UInt8] {
             var v: [UInt8] = []
-            for y in stride(from: Int(r.minY * k), to: Int(r.maxY * k), by: 2) {
-                for x in stride(from: Int(r.minX * k), to: Int(r.maxX * k), by: 2) { v.append(bytes[y * row + x * 4 + 1]) }
+            for y in stride(from: Int(r.minY * k), to: Int(r.maxY * k), by: n) {
+                for x in stride(from: Int(r.minX * k), to: Int(r.maxX * k), by: n) { v.append(bytes[y * row + x * 4 + 1]) }
             }
             return v
         }
@@ -221,15 +225,16 @@ func measure(film: String, into result: String) async throws {
             func far(_ c: (Int, Int, Int)) -> Int { abs(c.0 - square.0) + abs(c.1 - square.1) + abs(c.2 - square.2) }
             return far(a.value) < far(b.value)
         }!.key
+        if parts.isEmpty, near != .rest { continue } // the page is not up yet
         if parts.last?.1 != near { parts.append((t, near)) }
         if near == .over { break }
         let isWhite = colour(marks.minX + marks.width * 0.25, marks.midY).1 > 128
         if isWhite != beat { pressed.append((t, near)) }
         beat = isWhite
-        let there = colour(forehead.x, forehead.y), plain = colour(cats.minX + 3, cats.minY + 3)
+        let there = colour(forehead.x, forehead.y), plain = colour(filmed.minX + 3, filmed.minY + 3)
         let sits = abs(there.0 - plain.0) + abs(there.1 - plain.1) + abs(there.2 - plain.2) > 60
         if poses.last?.sits != sits { poses.append((t, sits, near)) }
-        let all = green(cats), some = green(keyboard)
+        let all = green(filmed, every: 2), some = underPaws.flatMap { green($0, every: 1) }
         if differs(some, lastKeys) { keys.append(t) }
         if differs(all, last) { anything.append(t) }
         frames.append(t)
@@ -253,8 +258,8 @@ func measure(film: String, into result: String) async throws {
         let until = parts[i + 1].0, during = anything.filter { $0 >= part.0 && $0 < until }
         switch part.1 {
         case .slow, .brisk, .fast:
-            let filmed = frames.filter { $0 >= part.0 && $0 < until }.count, gaps = zip(during.dropFirst(), during).map { $0 - $1 }
-            results["movement, \(part.1)"] = ["film frames": filmed, "of them different": during.count, "longest gap ms": Int((gaps.max() ?? 0) * 1000)]
+            let count = frames.filter { $0 >= part.0 && $0 < until }.count, gaps = zip(during.dropFirst(), during).map { $0 - $1 }
+            results["movement, \(part.1)"] = ["film frames": count, "of them different": during.count, "longest gap ms": Int((gaps.max() ?? 0) * 1000)]
             let restUntil = until + 1.1 // the next press comes after 1.2 s
             let tail = (keys.last { $0 >= until && $0 < restUntil } ?? until) - until
             check("still moving after \(part.1), s", tail < 0.5, (tail * 100).rounded() / 100)
@@ -399,7 +404,11 @@ case "--type":
         usleep(120_000)
     }
     exit(0)
-case "--click": exit(clickButton(CommandLine.arguments[2]) ? 0 : 1)
+case "--click":
+    let title = CommandLine.arguments[2]
+    if clickButton(title) { exit(0) }
+    print("FAIL no button", title)
+    exit(1)
 case "--mouse":
     let at = CGPoint(x: Double(CommandLine.arguments[2])!, y: Double(CommandLine.arguments[3])!)
     for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {

@@ -111,7 +111,6 @@ static void drawText(ID2D1RenderTarget *target, const NkSprite &s) {
 
 void drawSprites(ID2D1RenderTarget *target, NekoCore *core, const std::vector<ComPtr<ID2D1Bitmap>> &bitmaps, const D2D1_MATRIX_3X2_F &place) {
     const NkSprite *list;
-    target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED); // or the edges that rows of a picture share would show
     for (int i = 0, n = nk_sprites(core, &list); i < n; i++) {
         const NkSprite &s = list[i];
         if (s.image == NK_TEXT) {
@@ -119,18 +118,13 @@ void drawSprites(ID2D1RenderTarget *target, NekoCore *core, const std::vector<Co
             drawText(target, s);
             continue;
         }
-        ID2D1Bitmap *bitmap = bitmaps[size_t(s.image)].Get();
-        D2D1_SIZE_F size = bitmap->GetSize();
         int w, h;
         nk_image_size(core, s.image, &w, &h);
         target->SetTransform(D2D1::Matrix3x2F(s.a, s.b, s.c, s.d, s.tx, s.ty) *
                              *D2D1::Matrix3x2F::ReinterpretBaseType(&place));
-        float tall = size.height / float(h);
-        target->DrawBitmap(bitmap, D2D1::RectF(0, s.from, float(w), s.to), s.alpha, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
-                           D2D1::RectF(0, s.from * tall, size.width, s.to * tall));
+        target->DrawBitmap(bitmaps[size_t(s.image)].Get(), D2D1::RectF(0, 0, float(w), float(h)), s.alpha, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
     }
     target->SetTransform(D2D1::Matrix3x2F::Identity());
-    target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 }
 
 void Painter::draw(NekoCore *core, HWND window, POINT at) {
@@ -201,7 +195,7 @@ ComPtr<IWICBitmap> Pictures::card(int64_t count) {
         if (image >= 0) check(ctx->CreateBitmapFromWicBitmap(load(nk_image_path(image)).Get(), nullptr, &bitmaps[size_t(image)]), L"Direct2D");
     }
     NkRect content = nk_content(core);
-    float k = float(980 / content.w);
+    float k = float(std::min(980 / content.w, 470 / content.h)); // between the number and the strip
     drawSprites(ctx.Get(), core, bitmaps, D2D1::Matrix3x2F::Scale(k, k) *
                 D2D1::Matrix3x2F::Translation(side / 2 - float(content.x + content.w / 2) * k, 810 - float(content.y + content.h) * k));
     nk_destroy(core);
