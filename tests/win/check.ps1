@@ -60,7 +60,8 @@ public sealed class Watch : IDisposable {
         var bits = picture.LockBits(new Rectangle(Point.Empty, area.Size), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
         Marshal.Copy(bits.Scan0, now, 0, now.Length);
         picture.UnlockBits(bits);
-        bool changed = !now.AsSpan().SequenceEqual(last);
+        bool changed = false;
+        for (int i = 0; i < now.Length && !changed; i++) changed = now[i] != last[i];
         (now, last) = (last, now);
         return changed;
     }
