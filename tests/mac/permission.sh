@@ -16,8 +16,7 @@ trap 'build/drive --quit' EXIT
 # The mouse needs no permission: an app that was allowed nothing hears it.
 probe=build/HearsMouse.app/Contents
 mkdir -p $probe/MacOS
-clang -c tests/mac/hears-mouse/heard.c -o build/heard.o
-swiftc -O -import-objc-header tests/mac/hears-mouse/heard.h tests/mac/hears-mouse/main.swift mac/Mouse.swift build/heard.o -o $probe/MacOS/HearsMouse
+swiftc -O tests/mac/hears-mouse/main.swift mac/Mouse.swift -o $probe/MacOS/HearsMouse
 plutil -create xml1 $probe/Info.plist
 plutil -insert CFBundleIdentifier -string com.enfpdev.nekodesk.hearsmouse $probe/Info.plist
 plutil -insert CFBundleExecutable -string HearsMouse $probe/Info.plist
@@ -27,8 +26,8 @@ open build/HearsMouse.app --args "$PWD/$out/mouse.txt"
 sleep 2
 build/drive --use-mouse
 for _ in $(seq 30); do [ -e "$out/mouse.txt" ] && break; sleep 0.5; done
-expect "mouse without permission" "$(cat "$out/mouse.txt")" \
-    "may listen to keys false, trusted false: left 4 down 4 up, right 1 down 1 up, wheel turned, moved yes, ended at 0.75 0.75"
+expect "mouse without permission" "$(sed -E 's/at [0-9]{2,} places/at many places/' "$out/mouse.txt")" \
+    "may listen to keys false, trusted false: 5 clicks, pointer seen at many places"
 
 start
 shot 1-first-launch

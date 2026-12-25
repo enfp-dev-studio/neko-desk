@@ -11,8 +11,6 @@ final class Stage {
 
     private(set) var isPrivate = false
     private var keys: Keys?
-    private var mouse: Mouse?
-    private var desktop = CGRect(x: 0, y: 0, width: 1, height: 1) // all the screens together
     private let script = Options.script.map { nk_script(try! String(contentsOfFile: $0, encoding: .utf8))! }
     private let started = CACurrentMediaTime()
     private let sounds = Sounds()
@@ -76,13 +74,14 @@ final class Stage {
         fullscreen.enabled = Settings.hideFullscreen
         schedule()
         guard script == nil else { return }
-        keys = Keys(onKey: { [unowned self] spot, down, shows in
-            nk_key(core, spot, down ? 1 : 0, shows)
+        keys = Keys(onKey: { [unowned self] key, down, shows in
+            nk_key(core, key, down ? 1 : 0, shows)
             if down, !lively, !hiddenForFullscreen { tick() }
         }, onLost: { [unowned self] in nk_release_keys(core) })
-        mouse = Mouse(core: core, onClick: { [unowned self] in
+        Mouse.onClick { [unowned self] in
+            nk_click(core)
             if !lively, !hiddenForFullscreen { tick() }
-        })
+        }
     }
 
     /// Nothing to ask for when a script does the typing.
@@ -107,7 +106,6 @@ final class Stage {
     }
 
     private func layOut() {
-        desktop = NSScreen.screens.reduce(.null) { $0.union($1.frame) }
         let size = contentInView.size
         if let saved = Settings.place {
             place = keepOnScreen(saved, size, NSScreen.screens.map(\.frame))
@@ -140,12 +138,12 @@ final class Stage {
         CGPoint(x: (p.x - window.frame.minX) / scale, y: (window.frame.maxY - p.y) / scale)
     }
 
-    /// Lets clicks through to whatever is behind, except on a cat or the keyboard.
+    /// The cats look at the pointer, wherever it is; the place is handed on and not kept. Clicks go through to whatever is
+    /// behind, except on a cat or the keyboard.
     private func followPointer() {
-        let at = NSEvent.mouseLocation
-        mouse?.follow(at, on: desktop)
+        let at = NSEvent.mouseLocation, p = scenePoint(at)
+        if script == nil { nk_pointer(core, p.x, p.y) }
         guard press == nil else { return }
-        let p = scenePoint(at)
         let through = Settings.clickThrough || nk_hit(core, p.x, p.y) == Int32(NK_HIT_NONE)
         if window.ignoresMouseEvents != through { window.ignoresMouseEvents = through }
         if at != pointer, !Settings.clickThrough { nk_hover(core, p.x, p.y) }

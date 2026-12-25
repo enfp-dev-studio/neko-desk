@@ -2,18 +2,17 @@
 
 #include <cstring>
 
-const Place kPlaces[NK_SPOTS] = {
-    {0, 0, 1}, {1, 0, 1}, {2, 0, 1}, {3, 0, 1}, {4, 0, 1}, {5, 0, 1}, {6, 0, 1}, {7, 0, 1}, {8, 0, 1}, {9, 0, 1}, {10, 0, 1.25f},
-    {0, 1, 1.25f}, {1.25f, 1, 1}, {2.25f, 1, 1}, {3.25f, 1, 1}, {4.25f, 1, 1}, {5.25f, 1, 1}, {6.25f, 1, 1}, {7.25f, 1, 1}, {8.25f, 1, 1}, {9.25f, 1, 2},
-    {0, 2, 0.75f}, {0.75f, 2, 1}, {1.75f, 2, 1}, {2.75f, 2, 1}, {3.75f, 2, 1}, {4.75f, 2, 1}, {5.75f, 2, 1}, {6.75f, 2, 1}, {7.75f, 2, 1}, {8.75f, 2, 1}, {9.75f, 2, 1.5f},
-    {0, 3, 2.5f}, {2.5f, 3, 6.25f}, {8.75f, 3, 2.5f},
+const float kColumn[SPOTS] = {
+    0.5f, 1.5f, 2.5f, 3.5f, 4.5f, 5.5f, 6.5f, 7.5f, 8.5f, 9.5f, 10.6f,
+    0.6f, 1.75f, 2.75f, 3.75f, 4.75f, 5.75f, 6.75f, 7.75f, 8.75f, 10.25f,
+    0.4f, 1.25f, 2.25f, 3.25f, 4.25f, 5.25f, 6.25f, 7.25f, 8.25f, 9.25f, 10.5f,
+    1.25f, 5.6f, 10,
 };
 
 namespace {
-// Key codes name places on the keyboard, not letters, so Korean, Japanese and European layouts need nothing special:
-// whatever a key types, the same place goes down. A key the small keyboard does not have lands on the nearest one:
-// the number and function rows on the row below them, punctuation on the last key of its row, the keypad on the
-// keys that sit in the same pattern.
+// Key codes name places on the keyboard, not letters, so Korean, Japanese and European layouts need nothing special.
+// A key that is not here itself counts as the nearest one: the number and function rows as the row below them,
+// punctuation as the last key of its row, the keypad as the keys that sit in the same pattern.
 struct Entry { short code; Spot spot; };
 
 // Virtual key codes, HIToolbox/Events.h.
@@ -98,18 +97,18 @@ template <size_t N> Spot find(const Entry (&table)[N], int code) {
 } // namespace
 
 Spot spotForCharacter(char c) {
-    static const char *const typed[NK_SPOTS] = {
+    static const char *const typed[SPOTS] = {
         "qQ1!`~\t", "wW2@", "eE3#", "rR4$", "tT5%", "yY6^", "uU7&", "iI8*", "oO9(", "pP0)-_=+[{]}\\|", "\b",
         "aA", "sS", "dD", "fF", "gG", "hH", "jJ", "kK", "lL;:'\"", "\n",
         "", "zZ", "xX", "cC", "vV", "bB", "nN", "mM", ",<", ".>/?", "",
         "", " ", "",
     };
-    for (int i = 0; c && i < NK_SPOTS; i++)
+    for (int i = 0; c && i < SPOTS; i++)
         if (std::strchr(typed[i], c)) return Spot(i);
     return NO_SPOT;
 }
 
-extern "C" int nk_spot_for_mac(int keycode, int keyboard) {
+Spot spotForMac(int keycode, int keyboard) {
     // The keys left of 1 and left of Z swap their codes on European keyboards.
     if (keycode == 0x32) return keyboard == NK_ISO ? AT_Z : AT_Q;
     if (keycode == 0x0A) return keyboard == NK_ISO ? AT_Q : AT_Z;
@@ -117,7 +116,11 @@ extern "C" int nk_spot_for_mac(int keycode, int keyboard) {
     if (keycode == 0x66) return keyboard == NK_JIS ? AT_PAW : AT_PAW_R; // eisu, or hanja on Korean keyboards
     return find(kMac, keycode);
 }
-extern "C" int nk_spot_for_windows(int scancode, int e0) { return e0 ? find(kWindowsE0, scancode) : find(kWindows, scancode); }
+Spot spotForWindows(int scancode, int e0) { return e0 ? find(kWindowsE0, scancode) : find(kWindows, scancode); }
+
+static int catsKey(Spot spot) { return spot == NO_SPOT ? NK_KEY_NONE : catsKeyAt(kColumn[spot]); }
+extern "C" int nk_key_for_mac(int keycode, int keyboard) { return catsKey(spotForMac(keycode, keyboard)); }
+extern "C" int nk_key_for_windows(int scancode, int e0) { return catsKey(spotForWindows(scancode, e0)); }
 
 extern "C" const char *nk_key_name_for_mac(int keycode, int keyboard) {
     if (keycode == 0x66) return keyboard == NK_JIS ? "英数" : "한자";

@@ -44,20 +44,11 @@ enum Card {
         ctx.translateBy(x: CGFloat(side) / 2 - (content.x + content.w / 2) * k, y: 270 - (nk_scene_height() - content.y - content.h) * k)
         ctx.scaleBy(x: k, y: k)
         for sprite in sprites(of: core) {
-            if !sprite.isPicture {
-                ctx.saveGState()
-                ctx.concatenate(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: nk_scene_height()))
-                sprite.draw(in: ctx)
-                ctx.restoreGState()
-                continue
-            }
             let image = pictures.originals[Int(sprite.image)]
             ctx.saveGState()
             ctx.setAlpha(CGFloat(sprite.alpha))
-            ctx.concatenate(sprite.upright)
-            ctx.clip(to: CGRect(x: 0, y: 0, width: CGFloat(image.width), height: CGFloat(sprite.rows)))
-            ctx.draw(image, in: CGRect(x: 0, y: CGFloat(sprite.rows) - CGFloat(image.height),
-                                       width: CGFloat(image.width), height: CGFloat(image.height)))
+            ctx.concatenate(sprite.upright(height: CGFloat(image.height)))
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
             ctx.restoreGState()
         }
         return ctx.makeImage()!

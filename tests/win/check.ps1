@@ -41,6 +41,14 @@ public static class Win {
 }
 '@
 [void][Win]::SetProcessDPIAware()
+# Where things are in the cats' window, 0..1 from the top left: the face of the cat on the left when all three are there, and
+# the part of the keys that only changes when one goes down, above the letters that pop up.
+$motion = Get-Content (Join-Path $PSScriptRoot '../../assets/motion.json') -Raw | ConvertFrom-Json
+$square = $motion.square
+$faceX = (($motion.scene.w - $square.side) / 2 - $square.gap + $motion.face.at[0]) / $motion.scene.w
+$faceY = ($square.y + $motion.face.at[1]) / $motion.scene.h
+$keysTop = ($square.y + $motion.places.'scene/keyboard/key1_down'[1]) / $motion.scene.h
+$keysBottom = ($square.y + $motion.keys[0].letter[1] - 70) / $motion.scene.h
 New-Item -ItemType Directory -Force $Out | Out-Null
 $key = 'HKCU:\Software\enfpdev\Neko Desk'
 $failed = 0
@@ -128,7 +136,7 @@ $r = CatsAt
 $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
 function Watch([string[]]$what) { # the keys of the cats; our own window keeps working meanwhile
     $info = [System.Diagnostics.ProcessStartInfo]@{ FileName = $watcher; RedirectStandardOutput = $true; CreateNoWindow = $true }
-    @($r.Left, ($r.Top + [int]($h * 0.78)), $w, [int]($h * 0.16)) + $what | ForEach-Object { $info.ArgumentList.Add("$_") }
+    @($r.Left, ($r.Top + [int]($h * $keysTop)), $w, [int]($h * ($keysBottom - $keysTop))) + $what | ForEach-Object { $info.ArgumentList.Add("$_") }
     $p = [System.Diagnostics.Process]::Start($info)
     $said = $p.StandardOutput.ReadToEndAsync()
     while (-not $p.HasExited) { Wait 0.05 }
@@ -158,7 +166,7 @@ Wait 11 # saved every ten seconds
 Check "presses counted, all but the password ($sent)" ((Saved 'dayCount') -eq $sent) (Saved 'dayCount')
 
 # Mouse: through the empty corner, not through a cat; dragging; the menu.
-$catX = $r.Left + [int]($w * 0.216); $catY = $r.Top + [int]($h * 0.66)
+$catX = $r.Left + [int]($w * $faceX); $catY = $r.Top + [int]($h * $faceY)
 $clicks = 0; Click ($r.Left + 6) ($r.Top + 6)
 Check 'click passes through empty space' ($clicks -eq 1) $clicks
 Click $catX $catY
@@ -175,7 +183,7 @@ $app.Refresh()
 Write-Host "     memory $([int]($app.PrivateMemorySize64 / 1MB)) MB, processor $($app.TotalProcessorTime.TotalSeconds) s"
 
 # The switches in the menu: the letters, opening at login, sound on a machine without speakers, letting clicks through.
-$r = CatsAt; $catX = $r.Left + [int]($w * 0.216); $catY = $r.Top + [int]($h * 0.66)
+$r = CatsAt; $catX = $r.Left + [int]($w * $faceX); $catY = $r.Top + [int]($h * $faceY)
 function Flip([int]$item) { Click $catX $catY -Right; Pick $item; Wait 0.3 } # places in the menu, separators included
 function AtLogin { (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).'Neko Desk' }
 Flip 3; $off = Saved 'letters'; Flip 3
@@ -200,7 +208,7 @@ Remove-ItemProperty $key clickThrough, sound
 # Menus and windows in three languages.
 foreach ($lang in 'ko', 'en', 'ja') {
     Start-Neko '--lang', $lang
-    $r = CatsAt; $catX = $r.Left + [int]($w * 0.216); $catY = $r.Top + [int]($h * 0.66)
+    $r = CatsAt; $catX = $r.Left + [int]($w * $faceX); $catY = $r.Top + [int]($h * $faceY)
     Click $catX $catY -Right
     Shot "$lang-menu"
     foreach ($item in @(9, 'today'), @(10, 'phone'), @(13, 'about')) { # places in the menu, separators included

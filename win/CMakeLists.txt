@@ -23,7 +23,7 @@ string(REPLACE "." "," VERSION_COMMAS "${PROJECT_VERSION}")
 configure_file(app.rc.in app.rc @ONLY)
 
 set(SOURCES main.cpp Cats.cpp Letters.cpp Panels.cpp Password.cpp Pictures.cpp Settings.cpp Sounds.cpp
-    ../core/neko.cpp ../core/keys.cpp ../core/keycaps.cpp ../core/neko_text.cpp ../core/shapes.cpp "${MOTION}" "${CMAKE_CURRENT_BINARY_DIR}/app.rc")
+    ../core/neko.cpp ../core/keys.cpp ../core/neko_text.cpp "${MOTION}" "${CMAKE_CURRENT_BINARY_DIR}/app.rc")
 add_executable(NekoDesk WIN32 ${SOURCES})
 set_target_properties(NekoDesk PROPERTIES OUTPUT_NAME "Neko Desk")
 # Checks, not part of the app.

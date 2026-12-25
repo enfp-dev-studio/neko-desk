@@ -1,6 +1,5 @@
 // Plain checks of the rules the cats follow. Build and run: ./tests/run.sh
 #include "../core/keys.h"
-#include "../core/shapes.h"
 
 #include <algorithm>
 #include <cmath>
@@ -26,140 +25,224 @@ struct Desk {
         nk_tick(core, t);
     }
     ~Desk() { nk_destroy(core); }
-    int step(double dt) { return nk_tick(core, t += dt); }
-    int press(double dt, char key = 0) { // any key, a different one each time, unless one is asked for
-        static const char any[] = "neko desk ";
-        int spot = spotForCharacter(key ? key : any[typed++ % 10]);
-        nk_key(core, spot, 1, nullptr);
-        nk_key(core, spot, 0, nullptr);
-        return step(dt);
-    }
+    int step(double dt = 1 / 60.) { return nk_tick(core, t += dt); }
+    void down(int key, const char *shows = nullptr) { nk_key(core, key, 1, shows); }
+    void up(int key) { nk_key(core, key, 0, nullptr); }
+    void tap(int key, const char *shows = nullptr) { down(key, shows), up(key); }
+    int press(double dt = 1 / 60.) { return tap(int(typed++ * 2 % 3)), step(dt); } // a different key each time
     size_t typed = 0;
     void rest(double seconds) { for (double e = t + seconds; t < e;) step(0.05); }
     int64_t count() { int64_t n; nk_today(core, &n); return n; }
-    std::set<std::string> pictures() {
+    std::vector<NkSprite> all() {
         const NkSprite *s;
-        std::set<std::string> names;
-        for (int i = 0, n = nk_sprites(core, &s); i < n; i++)
-            if (s[i].image >= 0) names.insert(nk_image_path(s[i].image));
-        return names;
+        int n = nk_sprites(core, &s);
+        return {s, s + n};
     }
-    float top(const char *path) { // where the picture's top edge is
-        const NkSprite *s;
-        for (int i = 0, n = nk_sprites(core, &s); i < n; i++)
-            if (s[i].image >= 0 && !std::strcmp(nk_image_path(s[i].image), path)) return s[i].ty;
-        return -1;
+    int times(const std::string &path) { // how many of this picture there are
+        int n = 0;
+        for (auto &s : all()) n += s.image >= 0 && path == nk_image_path(s.image);
+        return n;
     }
-    std::string letters() { // floating at the moment, oldest first
-        const NkSprite *s;
-        std::string all;
-        for (int i = 0, n = nk_sprites(core, &s); i < n; i++)
-            if (s[i].image == NK_TEXT) all += s[i].text;
-        return all;
+    bool shows(const std::string &path) { return times(path) > 0; }
+    NkSprite find(const std::string &path) {
+        for (auto &s : all())
+            if (s.image >= 0 && path == nk_image_path(s.image)) return s;
+        return {};
     }
-    bool shows(const char *path) { return pictures().count(path) > 0; }
+    std::string paws(const char *cat = "cheese") { // "left_up right_down3"
+        std::string both, dir = std::string("scene/") + cat + "/";
+        for (auto &s : all()) {
+            std::string path = s.image >= 0 ? nk_image_path(s.image) : "";
+            if (path.rfind(dir + "left_", 0) && path.rfind(dir + "right_", 0)) continue;
+            both += (both.empty() ? "" : " ") + path.substr(dir.size(), path.size() - dir.size() - 4);
+        }
+        return both;
+    }
+    std::string letters() { // up at the moment, oldest first
+        std::string words;
+        for (auto &s : all())
+            if (s.image == NK_TEXT) words += s.text;
+        return words;
+    }
 };
 
 static void countsEveryPress() {
     Desk d;
     for (int i = 0; i < 100; i++) d.press(0.05);
     CHECK(d.count() == 100);
-    nk_key(d.core, AT_Q, 1, nullptr); // two keys within one tick
-    nk_key(d.core, AT_P, 1, nullptr);
-    d.step(0.02);
+    d.tap(0), d.tap(2); // two keys within one tick
+    d.step();
     CHECK(d.count() == 102);
-    nk_key(d.core, NK_SPOT_NONE, 1, nullptr); // a volume key
-    d.step(0.02);
+    d.tap(NK_KEY_NONE); // a volume key
+    nk_click(d.core);   // the mouse is never counted
+    d.step();
     CHECK(d.count() == 102);
 }
 static void someoneHoldingAKeyIsThere() {
     Desk d;
-    nk_key(d.core, AT_W, 1, nullptr);
+    d.down(0);
     d.rest(500);
-    CHECK(d.count() == 1 && !d.shows("cats/ragdoll/sleep.png"));
+    CHECK(d.count() == 1 && !d.shows("scene/ragdoll/asleep.png") && d.paws() == "left_down1 right_up");
     nk_release_keys(d.core);
     d.rest(130);
-    CHECK(d.shows("cats/ragdoll/sleep.png"));
+    CHECK(d.shows("scene/ragdoll/asleep.png") && d.paws() == "left_up right_up");
 }
-static void movesAtOnceAndStopsSoon() {
-    const char *caps[] = {"keyboard/cap_cheese.png", "keyboard/cap_russian.png", "keyboard/cap_ragdoll.png"};
-    Desk d;
-    CHECK(d.step(0.02) != NK_LIVELY);
-    float still[3], lowest = 0;
-    for (int i = 0; i < 3; i++) still[i] = d.top(caps[i]);
-    CHECK(d.press(0.02, 'a') == NK_LIVELY);
-    for (int i = 0; i < 3; i++) lowest = std::max(lowest, d.top(caps[i]) - still[i]);
-    CHECK(lowest > 10); // already well on its way in the frame that the press comes in with
-    for (int i = 0; i < 900; i++) d.press(1 / 15.); // 15 a second for a minute
-    d.rest(0.5);
-    for (int i = 0; i < 3; i++) CHECK(d.top(caps[i]) == still[i]);
-}
-static void staysDownWhenOneCatIsPressedQuickly() {
+static void pressesInTheSameFrame() {
     Desk d;
     nk_set_cats(d.core, 1);
-    d.step(0.02);
-    float still = d.top("keyboard/cap_cheese.png"), highest = 1e9f, lowest = 0;
-    for (int i = 0; i < 120; i++) {
-        if (i % 6 == 0) d.press(1 / 60.); // 10 a second
-        else d.step(1 / 60.);
-        if (i < 30) continue;
-        highest = std::min(highest, d.top("keyboard/cap_cheese.png") - still);
-        lowest = std::max(lowest, d.top("keyboard/cap_cheese.png") - still);
-    }
-    CHECK(lowest > 50 && highest > lowest * 0.6f);
+    d.step();
+    CHECK(d.paws() == "left_up right_up" && d.shows("scene/keyboard/key1_up.png"));
+    d.tap(0);
+    CHECK(d.step() == NK_LIVELY);
+    CHECK(d.paws() == "left_mid1 right_up" && d.shows("scene/keyboard/key1_down.png") && !d.shows("scene/keyboard/key1_up.png"));
+    for (int i = 0; i < 5; i++) { d.step(); CHECK(d.paws() == "left_down1 right_up" && d.shows("scene/keyboard/key1_down.png")); }
+    for (int i = 0; i < 2; i++) { d.step(); CHECK(d.paws() == "left_mid1 right_up"); }
+    d.step();
+    CHECK(d.paws() == "left_up right_up" && d.shows("scene/keyboard/key1_up.png"));
 }
-static void eyesNeverStayShutWhileTyping() {
-    for (double rate : {1., 2., 5., 10., 15.}) {
-        Desk d;
-        nk_set_cats(d.core, 2);
-        double shut = 0, longest = 0, next = 0;
-        for (double t = 0; t < 4.5; t += 1 / 60.) { // before they get excited
-            bool press = t >= next;
-            if (press) next += 1 / rate;
-            if (press) d.press(1 / 60.);
-            else d.step(1 / 60.);
-            shut = d.shows("cats/russian/desk/eyes_closed.png") ? shut + 1 / 60. : 0;
-            longest = std::max(longest, shut);
-        }
-        CHECK(longest > 0.05 && longest < 0.3);
+static void comesUpBetweenPressesOfOneKey() {
+    Desk d;
+    nk_set_cats(d.core, 1);
+    d.tap(2);
+    for (int i = 0; i < 4; i++) d.step();
+    d.tap(2);
+    d.step();
+    CHECK(d.paws() == "left_up right_mid3" && d.shows("scene/keyboard/key3_up.png"));
+    d.step();
+    CHECK(d.paws() == "left_up right_down3" && d.shows("scene/keyboard/key3_down.png"));
+}
+static void pawsShareTheKeys() {
+    Desk d;
+    nk_set_cats(d.core, 1);
+    auto after = [&](int key, int frames) { d.tap(key); for (int i = 0; i < frames; i++) d.step(); return d.paws(); };
+    CHECK(after(1, 20) == "left_up right_up");
+    CHECK(after(1, 3) == "left_down2 right_up");  // the middle one is for the left paw
+    CHECK(after(0, 3) == "left_down1 right_up");
+    CHECK(after(1, 3) == "left_down1 right_down2"); // which was busy at the left one just now
+    CHECK(after(1, 3) == "left_up right_down2");  // never two paws on one key
+    CHECK(after(2, 2) == "left_up right_down3");
+    d.rest(1);
+    d.down(0); // held, as shift is
+    d.rest(1);
+    CHECK(after(1, 3) == "left_down1 right_down2" && after(2, 3) == "left_down1 right_down3");
+    d.up(0);
+    d.rest(1);
+    CHECK(d.paws() == "left_up right_up");
+}
+static void clickTapsWithBothPaws() {
+    Desk d;
+    nk_set_cats(d.core, 1);
+    nk_click(d.core);
+    for (int i = 0; i < 3; i++) d.step();
+    CHECK(d.paws() == "left_down1 right_down3" && d.letters().empty());
+    for (int i = 0; i < 6; i++) d.step();
+    CHECK(d.paws() == "left_up right_up");
+    d.rest(130);
+    nk_set_cats(d.core, 1 << NK_RAGDOLL | 1);
+    d.rest(130);
+    CHECK(d.shows("scene/ragdoll/asleep.png"));
+    nk_click(d.core);
+    d.rest(1);
+    CHECK(d.shows("scene/ragdoll/asleep.png")); // only typing wakes them
+}
+static void neighboursFollowAFrameApart() {
+    Desk d;
+    d.tap(0);
+    d.step();
+    CHECK(d.paws("cheese") == "left_mid1 right_up" && d.paws("russian") == "left_up right_up");
+    d.step();
+    CHECK(d.paws("cheese") == "left_down1 right_up" && d.paws("russian") == "left_mid1 right_up" && d.paws("ragdoll") == "left_up right_up");
+    d.step();
+    CHECK(d.paws("russian") == "left_down1 right_up" && d.paws("ragdoll") == "left_mid1 right_up");
+    nk_set_cats(d.core, 1 << NK_RAGDOLL); // alone there is nobody to wait for
+    d.rest(1);
+    d.tap(2);
+    d.step();
+    CHECK(d.paws("ragdoll") == "left_up right_mid3");
+}
+static void onlyTheBodyMovesAndSoonStops() {
+    Desk d;
+    nk_set_cats(d.core, 1);
+    d.step();
+    NkSprite base = d.find("scene/keyboard/base.png");
+    float still = d.find("scene/cheese/body.png").ty, lowest = still, jump = 0, last = still;
+    for (int i = 0; i < 600; i++) { // ten a second
+        if (i % 6 == 0) d.press();
+        else d.step();
+        NkSprite now = d.find("scene/keyboard/base.png");
+        CHECK(now.tx == base.tx && now.ty == base.ty && now.a == 1 && now.d == 1);
+        float y = d.find("scene/cheese/body.png").ty;
+        lowest = std::max(lowest, y);
+        if (i) jump = std::max(jump, std::fabs(y - last));
+        last = y;
     }
+    CHECK(lowest > still + 2 && lowest < still + 20 && jump < 6);
+    for (int i = 0; i < 900; i++) d.press(1 / 15.); // 15 a second for a minute
+    int state = NK_LIVELY;
+    for (int i = 0; i < 100; i++) state = d.step(); // the last sparkles take a second and a half
+    CHECK(state == NK_SLOW && d.paws() == "left_up right_up");
+}
+static void looksAtThePointer() {
+    Desk d;
+    nk_set_cats(d.core, 1);
+    auto eyes = [&] { // on the face, whatever the body does
+        NkSprite e = d.find("scene/cheese/eyes_open.png"), b = d.find("scene/cheese/body.png");
+        return e.image ? e.tx - b.tx : 0;
+    };
+    d.rest(1);
+    float ahead = eyes(), last = ahead, jump = 0;
+    nk_pointer(d.core, 5000, 300);
+    CHECK(d.step() == NK_LIVELY);
+    for (int i = 0; i < 60; i++) {
+        d.step();
+        if (!d.shows("scene/cheese/eyes_open.png")) continue; // a blink
+        jump = std::max(jump, std::fabs(eyes() - last));
+        last = eyes();
+    }
+    CHECK(last > ahead + 3 && last < ahead + 8 && jump < 2.5f);
+    nk_pointer(d.core, -5000, 300);
+    for (int i = 0; i < 90; i++) d.step();
+    CHECK(eyes() < ahead - 3 || !d.shows("scene/cheese/eyes_open.png"));
 }
 static void excitedAfterFiveFastSeconds() {
     Desk d;
     for (int i = 0; i < 40; i++) d.press(0.1);
     CHECK(!d.shows("fx/sparkle.png"));
     for (int i = 0; i < 15; i++) d.press(0.1);
-    CHECK(d.shows("fx/sparkle.png") && d.shows("cats/russian/desk/eyes_happy.png"));
+    CHECK(d.shows("fx/sparkle.png") && d.shows("scene/russian/eyes_joy.png") && d.shows("scene/russian/mouth_joy.png"));
 }
 static void fallsAsleepInOrderAndWakesFast() {
     Desk d;
     d.rest(115);
-    CHECK(!d.shows("cats/ragdoll/sleep.png"));
+    CHECK(!d.shows("scene/ragdoll/asleep.png"));
     d.rest(20);
-    CHECK(d.shows("cats/ragdoll/sleep.png") && !d.shows("cats/cheese/sleep.png"));
-    CHECK(nk_purring(d.core));
+    CHECK(d.shows("scene/ragdoll/asleep.png") && !d.shows("scene/ragdoll/body.png") && d.paws("ragdoll").empty());
+    CHECK(!d.shows("scene/cheese/asleep.png") && nk_purring(d.core));
     d.rest(120);
-    CHECK(d.shows("cats/cheese/sleep.png") && !d.shows("cats/russian/sleep.png"));
+    CHECK(d.shows("scene/cheese/asleep.png") && !d.shows("scene/russian/asleep.png"));
     d.rest(120);
-    CHECK(d.shows("cats/russian/sleep.png"));
-    CHECK(d.press(0.02) == NK_LIVELY);
-    CHECK(!d.shows("cats/cheese/sleep.png") || !d.shows("cats/russian/sleep.png") || !d.shows("cats/ragdoll/sleep.png"));
-    std::set<std::string> startled;
-    for (int i = 0; i < 29; i++) { // still typing while they wake
-        if (i % 6 == 0) d.press(0.02);
-        else d.step(0.02);
-        for (auto &p : d.pictures())
-            if (p.find("startle_air") != std::string::npos) startled.insert(p);
-    }
-    CHECK(startled.size() == 1);
-    for (const char *b : {"cheese", "russian", "ragdoll"}) CHECK(d.shows((std::string("cats/") + b + "/desk/body.png").c_str()));
+    CHECK(d.shows("scene/russian/asleep.png"));
+    d.tap(0);
+    CHECK(d.step() == NK_LIVELY);
+    int awake = 0;
+    for (const char *b : {"cheese", "russian", "ragdoll"}) awake += d.paws(b) == "left_mid1 right_up";
+    CHECK(awake == 1); // one jumps up and presses at once, the others follow
+    for (int i = 0; i < 30; i++) d.step();
+    for (const char *b : {"cheese", "russian", "ragdoll"}) CHECK(d.shows(std::string("scene/") + b + "/body.png"));
+}
+static void yawnsWhileResting() {
+    Desk d;
+    bool yawned = false;
+    for (int i = 0; i < 60 * 19; i++) { d.step(); CHECK(!d.shows("scene/cheese/mouth_joy.png")); }
+    for (int i = 0; i < 60 * 40; i++) d.step(), yawned = yawned || d.shows("scene/cheese/mouth_joy.png") || d.shows("scene/russian/mouth_joy.png") || d.shows("scene/ragdoll/mouth_joy.png");
+    CHECK(yawned);
 }
 static void pettingMakesHeartsAndASound() {
     Desk d;
     CHECK(nk_next_sound(d.core) == nullptr);
     nk_pet(d.core, NK_RUSSIAN);
-    d.step(0.02);
-    CHECK(d.shows("fx/heart.png") && d.shows("cats/russian/desk/eyes_happy.png"));
+    d.step();
+    CHECK(d.shows("fx/heart.png") && d.shows("scene/russian/eyes_joy.png"));
     const char *s = nk_next_sound(d.core);
     CHECK(s && std::strstr(s, "russian"));
 }
@@ -167,10 +250,16 @@ static void choosesCats() {
     for (int mask = 1; mask < 8; mask++) {
         Desk d;
         nk_set_cats(d.core, mask);
-        d.press(0.02);
+        d.press();
         const char *names[] = {"cheese", "russian", "ragdoll"};
-        for (int b = 0; b < 3; b++)
-            CHECK(d.shows((std::string("cats/") + names[b] + "/desk/body.png").c_str()) == bool(mask >> b & 1));
+        int here = 0;
+        for (int b = 0; b < 3; b++) {
+            here += mask >> b & 1;
+            CHECK(d.shows(std::string("scene/") + names[b] + "/body.png") == bool(mask >> b & 1));
+        }
+        CHECK(d.times("scene/keyboard/base.png") == here); // a keyboard for each
+        NkRect c = nk_content(d.core);
+        CHECK(c.x >= 0 && c.y >= 0 && c.x + c.w <= nk_scene_width() && c.w >= 400 + (here - 1) * 500);
     }
 }
 static void newDayStartsFromZero() {
@@ -191,99 +280,45 @@ static void staysOnScreen() {
     nk_keep_on_screen(&x, &y, 300, 200, screens, 2);
     CHECK(x == 1000 && y == 100);
 }
-// Which cat went down on a press, by its keycap.
-static int whoPresses(Desk &d, char key) {
-    const char *caps[] = {"keyboard/cap_cheese.png", "keyboard/cap_russian.png", "keyboard/cap_ragdoll.png"};
-    d.rest(1);
-    float still[3];
-    for (int i = 0; i < 3; i++) still[i] = d.top(caps[i]);
-    d.press(1 / 60., key);
-    d.step(1 / 30.);
-    int who = -1;
-    for (int i = 0; i < 3; i++)
-        if (d.top(caps[i]) - still[i] > 10) who = who < 0 ? i : 9; // 9: more than one
-    return who;
-}
-static void eachCatLooksAfterItsShare() {
-    Desk d;
-    for (char c : std::string("qwertyasdfgzxcvb16")) CHECK(whoPresses(d, c) == NK_RUSSIAN);
-    for (char c : std::string("uiophjklnm,.\n\b7=")) CHECK(whoPresses(d, c) == NK_RAGDOLL);
-    whoPresses(d, 'q');
-    CHECK(whoPresses(d, ' ') == NK_RAGDOLL); // rested longer
-    CHECK(whoPresses(d, ' ') == NK_RUSSIAN);
-    for (int alone : {NK_CHEESE, NK_RUSSIAN, NK_RAGDOLL}) {
-        nk_set_cats(d.core, 1 << alone);
-        CHECK(whoPresses(d, 'q') == alone && whoPresses(d, 'p') == alone && whoPresses(d, ' ') == alone);
-    }
-    nk_set_cats(d.core, 1 << NK_CHEESE | 1 << NK_RAGDOLL); // the mouse stays with its cat
-    CHECK(whoPresses(d, 'q') == NK_RAGDOLL && whoPresses(d, 'p') == NK_RAGDOLL);
-    nk_set_cats(d.core, 1 << NK_RUSSIAN | 1 << NK_CHEESE);
-    CHECK(whoPresses(d, 'q') == NK_RUSSIAN && whoPresses(d, 'p') == NK_RUSSIAN);
-}
-static void handsRestSeparately() {
-    Desk d;
-    auto rested = [&](int hand) { return nk_rested(d.core, hand); };
-    d.rest(3);
-    nk_mouse(d.core, 0.2, 0.7);
-    d.press(0.02);
-    CHECK(rested(NK_KEYS) < 0.1 && rested(NK_MOUSE) < 0.1);
-    d.rest(2);
-    nk_mouse(d.core, 0.2, 0.7); // told again, but still in the same place
-    d.press(0.02);
-    CHECK(rested(NK_KEYS) < 0.1 && rested(NK_MOUSE) > 1.9);
-    nk_mouse_button(d.core, NK_LEFT, 1);
-    d.rest(5);
-    CHECK(rested(NK_KEYS) > 4.9 && rested(NK_MOUSE) < 0.1);
-    nk_mouse_button(d.core, NK_LEFT, 0);
-    d.rest(5);
-    CHECK(rested(NK_MOUSE) > 4.9);
-    nk_mouse_wheel(d.core, -1);
-    CHECK(rested(NK_MOUSE) == 0 && rested(NK_KEYS) > 9.9);
-    CHECK(d.count() == 2); // the mouse is never counted
-}
 static void passwordsMoveNothing() {
     Desk d;
-    nk_key(d.core, AT_A, 1, nullptr);
+    d.down(0);
     nk_set_private(d.core, 1);
-    float still = d.top("keyboard/cap_russian.png");
     for (int i = 0; i < 60; i++) {
-        d.press(1 / 60., 'a');
-        CHECK(d.top("keyboard/cap_russian.png") == still && d.shows("cats/cheese/desk/eyes_closed.png") && !d.shows("cats/cheese/desk/eyes_open.png"));
+        d.press();
+        nk_click(d.core);
+        CHECK(d.paws() == "left_up right_up" && d.shows("scene/keyboard/key1_up.png") && d.shows("scene/cheese/eyes_blink.png") && !d.shows("scene/cheese/eyes_open.png"));
     }
     CHECK(d.count() == 0);
     d.rest(60);
-    CHECK(d.shows("cats/russian/desk/eyes_closed.png")); // no small habits meanwhile
+    CHECK(d.shows("scene/russian/eyes_blink.png") && !d.shows("scene/russian/mouth_joy.png")); // no yawns meanwhile
     nk_set_private(d.core, 0);
-    d.press(0.02, 'a');
+    d.press();
     CHECK(d.count() == 1);
 }
-static void lettersFloatUpAndAreGone() {
+static void lettersPopUpAndAreGone() {
     Desk d;
-    auto type = [&](int spot, const char *shows) { nk_key(d.core, spot, 1, shows), nk_key(d.core, spot, 0, nullptr), d.step(1 / 60.); };
-    type(AT_G, "ㅎ");
-    type(AT_K, "ㅏ");
-    type(AT_SHIFT, nullptr); // nothing to show
+    d.tap(1, "ㅎ"), d.step();
+    d.tap(2, "ㅏ"), d.step();
+    d.tap(0), d.step(); // nothing to show
     CHECK(d.letters() == "ㅎㅏ");
-    float from = 0, to = 0;
-    const NkSprite *s;
-    auto height = [&] { int n = nk_sprites(d.core, &s); return s[n - 1].ty; };
-    from = height();
-    for (int i = 0; i < 18; i++) CHECK(d.step(1 / 60.) == NK_LIVELY);
-    to = height();
-    CHECK(to < from - 10);
-    for (int i = 0; i < 80; i++) d.step(1 / 60.);
+    for (int i = 0; i < 20; i++) CHECK(d.step() == NK_LIVELY);
+    for (int i = 0; i < 20; i++) d.step();
     CHECK(d.letters().empty());
-    for (int i = 0; i < 40; i++) type(AT_A, "A");
+    for (int i = 0; i < 60; i++) d.tap(0, "A"), d.step(1 / 60.);
     CHECK(d.letters().size() == 16); // never more than that at a time
-    nk_set_private(d.core, 1);       // gone at once, and nothing new
-    type(AT_A, "A");
+    nk_set_private(d.core, 1);
+    CHECK(d.letters().empty());      // gone at once, and nothing new
+    d.tap(0, "A"), d.step();
     CHECK(d.letters().empty());
     nk_set_private(d.core, 0);
+    d.tap(0, "A"), d.step();
     nk_set_letters(d.core, 0);
-    type(AT_A, "A");
-    CHECK(d.letters().empty() && d.count() == 44);
+    CHECK(d.letters().empty());
+    d.tap(0, "A"), d.step();
+    CHECK(d.letters().empty() && d.count() == 65);
     nk_set_letters(d.core, 1);
-    type(AT_A, "a name far too long for a keycap");
+    d.tap(0, "a name far too long for a keycap"), d.step();
     CHECK(d.letters() == "a name far too ");
 }
 static void everyKeyHasItsPlace() {
@@ -299,17 +334,17 @@ static void everyKeyHasItsPlace() {
         {'`', 0x32, 0x29}, {'\b', 0x33, 0x0E}};
     for (auto &k : keys) {
         Spot spot = spotForCharacter(k.key);
-        CHECK(spot != NO_SPOT && nk_spot_for_mac(k.mac, NK_ANSI) == spot && nk_spot_for_windows(k.windows, 0) == spot);
+        CHECK(spot != NO_SPOT && spotForMac(k.mac, NK_ANSI) == spot && spotForWindows(k.windows, 0) == spot);
     }
     for (int c = 'a'; c <= 'z'; c++) // every letter has a key of its own
         for (int other = 'a'; other < c; other++) CHECK(spotForCharacter(char(c)) != spotForCharacter(char(other)));
-    CHECK(nk_spot_for_mac(0x32, NK_ISO) == AT_Z && nk_spot_for_mac(0x0A, NK_ISO) == AT_Q);  // the key by the left shift, the key by 1
-    CHECK(nk_spot_for_mac(0x32, NK_JIS) == AT_Q && nk_spot_for_mac(0x2A, NK_JIS) == AT_L && nk_spot_for_mac(0x2A, NK_ISO) == AT_L);
-    CHECK(nk_spot_for_mac(0x66, NK_JIS) == AT_PAW && nk_spot_for_mac(0x68, NK_JIS) == AT_PAW_R); // eisu, kana
-    CHECK(nk_spot_for_mac(0x5D, NK_JIS) == AT_P && nk_spot_for_mac(0x5E, NK_JIS) == AT_DOT);     // yen, underscore
-    CHECK(nk_spot_for_windows(0x56, 0) == AT_Z && nk_spot_for_windows(0x7D, 0) == AT_P && nk_spot_for_windows(0x73, 0) == AT_DOT);
-    CHECK(nk_spot_for_windows(0x72, 0) == AT_PAW_R && nk_spot_for_windows(0x38, 1) == AT_PAW_R); // hangul, on its own or as right alt
-    CHECK(nk_spot_for_windows(0x1C, 1) == AT_ENTER && nk_spot_for_windows(0x53, 1) == AT_BACK);
+    CHECK(spotForMac(0x32, NK_ISO) == AT_Z && spotForMac(0x0A, NK_ISO) == AT_Q);  // the key by the left shift, the key by 1
+    CHECK(spotForMac(0x32, NK_JIS) == AT_Q && spotForMac(0x2A, NK_JIS) == AT_L && spotForMac(0x2A, NK_ISO) == AT_L);
+    CHECK(spotForMac(0x66, NK_JIS) == AT_PAW && spotForMac(0x68, NK_JIS) == AT_PAW_R); // eisu, kana
+    CHECK(spotForMac(0x5D, NK_JIS) == AT_P && spotForMac(0x5E, NK_JIS) == AT_DOT);     // yen, underscore
+    CHECK(spotForWindows(0x56, 0) == AT_Z && spotForWindows(0x7D, 0) == AT_P && spotForWindows(0x73, 0) == AT_DOT);
+    CHECK(spotForWindows(0x72, 0) == AT_PAW_R && spotForWindows(0x38, 1) == AT_PAW_R); // hangul, on its own or as right alt
+    CHECK(spotForWindows(0x1C, 1) == AT_ENTER && spotForWindows(0x53, 1) == AT_BACK);
     // Keys that type nothing have a name to show, all others leave it to the layout.
     for (auto &k : keys) {
         bool letter = k.key > ' ';
@@ -317,45 +352,14 @@ static void everyKeyHasItsPlace() {
     }
     CHECK(!std::strcmp(nk_key_name_for_mac(0x66, NK_JIS), "英数") && !std::strcmp(nk_key_name_for_mac(0x66, NK_ANSI), "한자"));
     CHECK(!std::strcmp(nk_key_name_for_windows(0x4B, 0), "4") && !std::strcmp(nk_key_name_for_windows(0x4B, 1), "←"));
-    CHECK(nk_spot_for_mac(0x48, NK_ANSI) == NO_SPOT && nk_spot_for_windows(0x30, 1) == NO_SPOT); // volume up
-    for (int keypad : {0x52, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5B, 0x5C}) CHECK(nk_spot_for_mac(keypad, NK_ANSI) != NO_SPOT);
-    CHECK(kPlaces[AT_BACK].column + kPlaces[AT_BACK].width == kColumns && kPlaces[AT_ENTER].column + kPlaces[AT_ENTER].width == kColumns);
-    CHECK(kPlaces[AT_SHIFT_R].column + kPlaces[AT_SHIFT_R].width == kColumns && kPlaces[AT_PAW_R].column + kPlaces[AT_PAW_R].width == kColumns);
-}
-static float areaOf(const std::vector<Pt> &loop) {
-    float twice = 0;
-    for (size_t i = 0; i < loop.size(); i++) {
-        Pt a = loop[i], b = loop[(i + 1) % loop.size()];
-        twice += a.x * b.y - b.x * a.y;
-    }
-    return std::fabs(twice) / 2;
-}
-static void outlinesFollowTheShapes() {
-    Field ball({{{101, 57}, 40}, {{101, 57}, 40}});
-    auto loops = ball.outline(0);
-    CHECK(loops.size() == 1 && std::fabs(areaOf(loops[0]) - 5026) < 30);
-    for (Pt p : loops[0]) CHECK(std::fabs(std::hypot(p.x - 101, p.y - 57) - 40) < 0.4f);
-    auto around = ball.outline(3.8f)[0];
-    for (Pt p : around) CHECK(std::fabs(std::hypot(p.x - 101, p.y - 57) - 43.8f) < 0.4f); // evenly thick all round
-
-    Field ring({{{0, 0}, 20}, {{120, 0}, 20}}); // four tubes around a gap
-    ring.blend(Field({{{120, 0}, 20}, {{120, 120}, 20}}), 6);
-    ring.blend(Field({{{120, 120}, 20}, {{0, 120}, 20}}), 6);
-    ring.blend(Field({{{0, 120}, 20}, {{0, 0}, 20}}), 6);
-    CHECK(ring.outline(0).size() == 2 && ring.at({0, 60}) < -19 && ring.at({60, 60}) > 10 && ring.at({500, 60}) == Field::kFar);
-    for (auto &loop : ring.outline(0))
-        for (size_t i = 0; i < loop.size(); i++) { // no gaps, no jumps
-            Pt a = loop[i], b = loop[(i + 1) % loop.size()];
-            CHECK(std::hypot(a.x - b.x, a.y - b.y) < Field::kStep * 1.5f);
-        }
-
-    Field stripe({{{101, 0}, 8}, {{101, 100}, 8}});
-    stripe.within(ball, 5);
-    auto cut = stripe.outline(0)[0];
-    for (Pt p : cut) CHECK(ball.at(p) < -4);
-
-    auto line = spline({{0, 0}, {50, 80}, {100, 0}}, 8);
-    CHECK(line.size() == 17 && line[8].x == 50 && line[8].y == 80 && line[16].x == 100);
+    CHECK(spotForMac(0x48, NK_ANSI) == NO_SPOT && spotForWindows(0x30, 1) == NO_SPOT); // volume up
+    for (int keypad : {0x52, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5B, 0x5C}) CHECK(spotForMac(keypad, NK_ANSI) != NO_SPOT);
+    // Left, middle and right, whatever the row.
+    for (char c : std::string("qwerasdfzxc12345\t`")) CHECK(catsKeyAt(kColumn[spotForCharacter(c)]) == (c == '5' ? 1 : 0));
+    for (char c : std::string("tyughvbn67 ")) CHECK(catsKeyAt(kColumn[spotForCharacter(c)]) == 1);
+    for (char c : std::string("iopjklm,.;'[]\\890-=/\n\b")) CHECK(catsKeyAt(kColumn[spotForCharacter(c)]) == 2);
+    CHECK(nk_key_for_mac(0x38, NK_ANSI) == 0 && nk_key_for_mac(0x3C, NK_ANSI) == 2 && nk_key_for_mac(0x7B, NK_ANSI) == 2); // shifts, an arrow
+    CHECK(nk_key_for_mac(0x48, NK_ANSI) == NK_KEY_NONE && nk_key_for_windows(0x30, 1) == NK_KEY_NONE);
 }
 static void scriptsType() {
     NkScript *s = nk_script("type 1 5 Hi\\n\nkeys 3 5 5\nprivate 6 7\ntype 6.2 5 secret\npet 9 ragdoll\n");
@@ -384,21 +388,23 @@ static void hasEveryWord() {
 int main() {
     countsEveryPress();
     someoneHoldingAKeyIsThere();
-    eachCatLooksAfterItsShare();
-    handsRestSeparately();
-    passwordsMoveNothing();
-    lettersFloatUpAndAreGone();
-    everyKeyHasItsPlace();
-    movesAtOnceAndStopsSoon();
-    staysDownWhenOneCatIsPressedQuickly();
-    eyesNeverStayShutWhileTyping();
+    pressesInTheSameFrame();
+    comesUpBetweenPressesOfOneKey();
+    pawsShareTheKeys();
+    clickTapsWithBothPaws();
+    neighboursFollowAFrameApart();
+    onlyTheBodyMovesAndSoonStops();
+    looksAtThePointer();
     excitedAfterFiveFastSeconds();
     fallsAsleepInOrderAndWakesFast();
+    yawnsWhileResting();
     pettingMakesHeartsAndASound();
     choosesCats();
     newDayStartsFromZero();
     staysOnScreen();
-    outlinesFollowTheShapes();
+    passwordsMoveNothing();
+    lettersPopUpAndAreGone();
+    everyKeyHasItsPlace();
     scriptsType();
     hasEveryWord();
     std::printf(failures ? "%d failed\n" : "all passed\n", failures);

@@ -48,7 +48,7 @@ void Cats::start() {
     ShowWindow(window, SW_SHOWNOACTIVATE);
 
     if (launch.script.empty()) {
-        // Keys (page 1, usage 6) and mouse buttons (usage 2), whichever app is in front.
+        // Keys (page 1, usage 6) and clicks (usage 2), whichever app is in front.
         RAWINPUTDEVICE devices[] = {{1, 6, RIDEV_INPUTSINK, window}, {1, 2, RIDEV_INPUTSINK, window}};
         check(RegisterRawInputDevices(devices, 2, sizeof *devices) ? S_OK : HRESULT_FROM_WIN32(GetLastError()), L"Raw Input");
         watchPasswordFields(window, PRIVATE);
@@ -172,43 +172,24 @@ void Cats::key(const RAWKEYBOARD &k) {
     const char *name = nk_key_name_for_windows(scan, e0);
     std::string shows;
     if (isDown && settings::get(L"letters", 1)) shows = name ? name : typedBy(scan, e0, down[0x2A] || down[0x36]);
-    nk_key(core, nk_spot_for_windows(scan, e0), isDown, shows.empty() ? nullptr : shows.c_str());
+    nk_key(core, nk_key_for_windows(scan, e0), isDown, shows.empty() ? nullptr : shows.c_str());
     if (isDown && wait) tick();
-}
-
-// ── The person's mouse ── where the pointer is goes straight to the cats and is never kept.
-
-void Cats::clicked(const RAWMOUSE &m) {
-    if (m.usButtonFlags & RI_MOUSE_WHEEL) nk_mouse_wheel(core, double(SHORT(m.usButtonData)) / WHEEL_DELTA);
-    int left = GetSystemMetrics(SM_SWAPBUTTON) ? NK_RIGHT : NK_LEFT; // which one the button on the left stands for
-    for (auto [flag, button] : {std::pair(RI_MOUSE_LEFT_BUTTON_DOWN, left), std::pair(RI_MOUSE_RIGHT_BUTTON_DOWN, 1 - left)}) {
-        if (!(m.usButtonFlags & flag)) continue;
-        buttons[size_t(button)] = true;
-        nk_mouse_button(core, button, 1);
-        if (wait) tick();
-    }
-}
-
-/// Before every frame. Releases are read here: none is missed, even one that happened on the lock screen.
-void Cats::followMouse() {
-    POINT p;
-    if (GetCursorPos(&p))
-        nk_mouse(core, double(p.x - GetSystemMetrics(SM_XVIRTUALSCREEN)) / GetSystemMetrics(SM_CXVIRTUALSCREEN),
-                 double(p.y - GetSystemMetrics(SM_YVIRTUALSCREEN)) / GetSystemMetrics(SM_CYVIRTUALSCREEN));
-    bool swapped = GetSystemMetrics(SM_SWAPBUTTON);
-    for (int button : {NK_LEFT, NK_RIGHT}) { // the state is that of the physical buttons
-        if (!buttons[size_t(button)] || GetAsyncKeyState((button == NK_LEFT) != swapped ? VK_LBUTTON : VK_RBUTTON) < 0) continue;
-        buttons[size_t(button)] = false;
-        nk_mouse_button(core, button, 0);
-    }
 }
 
 // ── Time ──
 
+/// Before every frame. The place is handed on and not kept.
+void Cats::lookAtPointer() {
+    POINT p;
+    if (!GetCursorPos(&p)) return; // on the lock screen
+    D2D1_POINT_2F at = scenePoint(p);
+    nk_pointer(core, at.x, at.y);
+}
+
 void Cats::tick() {
     double now = lastTick = seconds();
     if (script) nk_script_play(script, core, now - started);
-    else followMouse();
+    else lookAtPointer();
     int state = nk_tick(core, now);
     if (!hidden) painter.draw(core, window, corner);
     updateSounds(core, !hidden);
@@ -264,7 +245,10 @@ LRESULT Cats::handle(UINT message, WPARAM w, LPARAM l) {
         UINT size = sizeof input;
         if (GetRawInputData(HRAWINPUT(l), RID_INPUT, &input, &size, sizeof(RAWINPUTHEADER)) == UINT(-1)) break;
         if (input.header.dwType == RIM_TYPEKEYBOARD) key(input.data.keyboard);
-        else if (input.header.dwType == RIM_TYPEMOUSE) clicked(input.data.mouse);
+        else if (input.header.dwType == RIM_TYPEMOUSE && input.data.mouse.usButtonFlags & (RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_RIGHT_BUTTON_DOWN)) {
+            nk_click(core);
+            if (wait) tick();
+        }
         break;
     }
     case PRIVATE:

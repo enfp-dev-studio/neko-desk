@@ -11,10 +11,10 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" build/obj
 python3 tools/gen_motion.py assets/motion.json build/motion_data.h
 compile() {
     local arch=$1 target="$1-apple-macos13.0" unit
-    for unit in neko keys keycaps neko_text shapes; do
+    for unit in neko keys neko_text; do
         clang++ -std=c++17 -O2 -Wall -Wextra -target "$target" -Ibuild -c "core/$unit.cpp" -o "build/obj/$unit-$arch.o"
     done
-    swiftc -swift-version 5 -O -target "$target" -import-objc-header core/neko.h mac/*.swift build/obj/{neko,keys,keycaps,neko_text,shapes}-"$arch".o \
+    swiftc -swift-version 5 -O -target "$target" -import-objc-header core/neko.h mac/*.swift build/obj/{neko,keys,neko_text}-"$arch".o \
         -lc++ -o "build/obj/NekoDesk-$arch"
 }
 compile arm64 & arm=$!

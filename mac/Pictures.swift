@@ -46,6 +46,21 @@ final class Pictures {
             return ctx.makeImage()!
         }
     }
+
+    /// A word with the middle of its capitals in the middle of the picture. One unit of `size` is `pixels` wide.
+    static func write(_ word: String, size: CGFloat, color: UInt32, pixels: CGFloat) -> CGImage {
+        let font = NSFont.systemFont(ofSize: size * pixels, weight: .heavy)
+        let rgb = [16, 8, 0].map { CGFloat(color >> $0 & 0xFF) / 255 }
+        let paint = NSColor(srgbRed: rgb[0], green: rgb[1], blue: rgb[2], alpha: 1)
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: word, attributes: [.font: font, .foregroundColor: paint]))
+        let wide = CTLineGetTypographicBounds(line, nil, nil, nil)
+        let w = Int(wide.rounded(.up)) + 4, h = Int((font.pointSize * 1.6).rounded(.up))
+        let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+        ctx.textPosition = CGPoint(x: (CGFloat(w) - wide) / 2, y: (CGFloat(h) - font.capHeight) / 2)
+        CTLineDraw(line, ctx)
+        return ctx.makeImage()!
+    }
 }
 
 func sprites(of core: OpaquePointer) -> UnsafeBufferPointer<NkSprite> {
@@ -55,50 +70,13 @@ func sprites(of core: OpaquePointer) -> UnsafeBufferPointer<NkSprite> {
 }
 
 extension NkSprite {
-    var isPicture: Bool { image >= 0 }
-
-    /// Draws a curve or text where one unit is a scene unit and y points down.
-    func draw(in ctx: CGContext) {
-        let rgb = [16, 8, 0].map { CGFloat(color >> $0 & 0xFF) / 255 }
-        let paint = CGColor(srgbRed: rgb[0], green: rgb[1], blue: rgb[2], alpha: CGFloat(alpha))
-        if image == NK_TEXT {
-            let font = NSFont.systemFont(ofSize: CGFloat(width), weight: .heavy)
-            let words = NSAttributedString(string: String(cString: text), attributes: [.font: font, .foregroundColor: NSColor(cgColor: paint)!])
-            let line = CTLineCreateWithAttributedString(words)
-            ctx.saveGState()
-            ctx.concatenate(transform)
-            ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-            ctx.textPosition = CGPoint(x: -CTLineGetTypographicBounds(line, nil, nil, nil) / 2, y: font.capHeight / 2)
-            CTLineDraw(line, ctx)
-            ctx.restoreGState()
-            return
-        }
-        var from = 0
-        for part in 0..<Int(paths) {
-            let end = Int(ends[part])
-            ctx.addLines(between: (from..<end).map { CGPoint(x: CGFloat(points[$0].x), y: CGFloat(points[$0].y)) })
-            if image == NK_FILL { ctx.closePath() }
-            from = end
-        }
-        if image == NK_FILL {
-            ctx.setFillColor(paint)
-            ctx.fillPath(using: .evenOdd)
-        } else {
-            ctx.setStrokeColor(paint)
-            ctx.setLineWidth(CGFloat(width))
-            ctx.setLineCap(.round)
-            ctx.setLineJoin(.round)
-            ctx.strokePath()
-        }
-    }
-
     var transform: CGAffineTransform {
         CGAffineTransform(a: CGFloat(a), b: CGFloat(b), c: CGFloat(c), d: CGFloat(d), tx: CGFloat(tx), ty: CGFloat(ty))
     }
 
     /// The same placement where both the picture and the scene have y pointing up, as Core Animation and Quartz do.
-    var upright: CGAffineTransform {
-        CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: CGFloat(rows))
+    func upright(height: CGFloat) -> CGAffineTransform {
+        CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: height)
             .concatenating(transform)
             .concatenating(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: nk_scene_height()))
     }

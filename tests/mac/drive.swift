@@ -6,7 +6,7 @@
 //        drive --type <n>           n presses, a different key each time
 //        drive --click <button>     a button in the greeting; fails when it is not there
 //        drive --mouse <x> <y>      a click somewhere on the screen
-//        drive --use-mouse          moves about, clicks left four times and right once, turns the wheel by five
+//        drive --use-mouse          moves about, clicks left four times and right once
 //        drive --quit
 import AppKit
 import AVFoundation
@@ -62,6 +62,22 @@ func click(_ p: CGPoint) async {
 }
 
 // MARK: The cats' window
+
+/// Where things are in it, 0...1 from the top left, read from assets/motion.json.
+enum Scene {
+    private static let motion = try! JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: "assets/motion.json"))) as! [String: Any]
+    private static func number(_ path: String) -> Double {
+        path.split(separator: ".").reduce(motion as Any) { at, name in
+            Int(name).map { (at as! [Any])[$0] } ?? (at as! [String: Any])[String(name)]!
+        } as! Double
+    }
+    private static func y(_ inSquare: Double) -> Double { (number("square.y") + inSquare) / number("scene.h") }
+    /// The face of the cat on the left when all three are there.
+    static let face = CGPoint(x: ((number("scene.w") - number("square.side")) / 2 - number("square.gap") + number("face.at.0")) / number("scene.w"),
+                              y: y(number("face.at.1")))
+    /// The part of the keys that only changes when one goes down, above the letters that pop up.
+    static let keys = (y((motion["places"] as! [String: [Double]])["scene/keyboard/key1_down"]![1]), y(number("keys.0.letter.1") - 70))
+}
 
 func windows() -> [(id: CGWindowID, name: String, frame: CGRect, alpha: Double)] {
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
@@ -151,7 +167,7 @@ func measure(film: String, into result: String) async throws {
     failures = results["failures"] as! [String]
     func rect(_ name: String) -> CGRect { let v = results[name] as! [Double]; return CGRect(x: v[0], y: v[1], width: v[2], height: v[3]) }
     let cats = rect("cats at"), marks = rect("squares at"), screen = rect("screen")
-    let keyboard = CGRect(x: cats.minX, y: cats.minY + cats.height * 0.78, width: cats.width, height: cats.height * 0.16)
+    let keyboard = CGRect(x: cats.minX, y: cats.minY + cats.height * Scene.keys.0, width: cats.width, height: cats.height * (Scene.keys.1 - Scene.keys.0))
 
     let asset = AVURLAsset(url: URL(fileURLWithPath: film))
     let track = try await asset.loadTracks(withMediaType: .video)[0]
@@ -294,7 +310,7 @@ func write(to path: String) throws {
 
     // Clicks: through the empty corner, but not through a cat. Then petting and dragging.
     let corner = CGPoint(x: window.frame.minX + 6, y: window.frame.minY + 6)
-    let cat = CGPoint(x: window.frame.minX + window.frame.width * 0.216, y: window.frame.minY + window.frame.height * 0.66)
+    let cat = CGPoint(x: window.frame.minX + window.frame.width * Scene.face.x, y: window.frame.minY + window.frame.height * Scene.face.y)
     Backdrop.clicks = 0
     await click(corner)
     check("click passes through empty space", Backdrop.clicks == 1, Backdrop.clicks)
@@ -366,8 +382,6 @@ case "--use-mouse":
         usleep(600_000) // or it is a double click
     }
     for _ in 0..<3 { click(.leftMouseDown, .leftMouseUp, .left) }
-    CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 1, wheel1: 5, wheel2: 0, wheel3: 0)!.post(tap: .cghidEventTap)
-    usleep(300_000)
     click(.rightMouseDown, .rightMouseUp, .right)
     click(.leftMouseDown, .leftMouseUp, .left) // closes what the right click opened
     exit(0)

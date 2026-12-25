@@ -15,24 +15,16 @@ enum { NK_STILL, NK_SLOW, NK_LIVELY };           // how often the scene needs re
 
 typedef struct { double x, y, w, h; } NkRect;
 
-typedef struct { float x, y; } NkPoint;
-enum { NK_FILL = -1, NK_LINE = -2, NK_TEXT = -3 };
+enum { NK_TEXT = -1 };
 
-// One thing to draw, over everything before it.
-// A picture: its top `rows` pixel rows through the matrix [a c tx; b d ty] (picture px -> scene px).
-// NK_FILL or NK_LINE in place of a picture: a curve given as points in scene units, close enough together to join with
-// straight pieces. It has `paths` parts, part i ending before points[ends[i]]. A fill closes every part and leaves holes
-// where they overlap (even-odd); a line has round ends and joins.
-// NK_TEXT: a word or two in the system's bold letters, the middle of its capitals at (tx, ty) and turned and sized by the matrix.
+// One thing to draw, over everything before it: a picture through the matrix [a c tx; b d ty] (picture px -> scene px), or,
+// with NK_TEXT in place of a picture, a word in the system's bold letters. The middle of its capitals lands on (tx, ty).
 typedef struct {
     int image;
-    float rows, a, b, c, d, tx, ty, alpha;
-    const NkPoint *points;
-    const int *ends;
-    int paths;
-    float width;    // of a line; of text, its size
-    uint32_t color; // 0xRRGGBB
-    const char *text; // UTF-8
+    float a, b, c, d, tx, ty, alpha;
+    const char *text; // UTF-8; good until the next call that changes something
+    float size;       // of the letters, before the matrix
+    uint32_t color;   // 0xRRGGBB
 } NkSprite;
 
 NekoCore *nk_create(uint32_t seed);
@@ -46,34 +38,28 @@ void nk_set_image(NekoCore *, int image, int w, int h, const uint8_t *alpha, int
 double nk_scene_width(void);
 double nk_scene_height(void);
 double nk_points_per_px(void);        // at normal size
-NkRect nk_content(const NekoCore *);  // tray and seated cats, without the headroom above
+NkRect nk_content(const NekoCore *);  // cats and keyboards, without the room around them
 
 void nk_set_cats(NekoCore *, int mask); // bit per breed, at least one
 void nk_set_rest_speed(NekoCore *, double speed);
 
-// Keys. An app turns each key code into a spot on the cats' keyboard at once and forgets the code. The core keeps a
-// spot only while its key is down and never writes, logs or lists what was typed.
-enum { NK_SPOT_NONE = -1, NK_SPOTS = 35 };
+// Keys. The cats have a few large keys, and each stands for a part of the real keyboard, from left to right. An app turns
+// a key code into one of them at once and forgets the code. The core never writes, logs or lists what was typed.
+enum { NK_KEY_NONE = -1, NK_KEYS = 3 };
 enum { NK_ANSI, NK_ISO, NK_JIS };                    // how the real keyboard is built
-int nk_spot_for_mac(int keycode, int keyboard);      // virtual key code; NK_SPOT_NONE for volume keys and the like
-int nk_spot_for_windows(int scancode, int e0);       // set 1 scan code, with or without the E0 prefix
+int nk_key_for_mac(int keycode, int keyboard);       // virtual key code; NK_KEY_NONE for volume keys and the like
+int nk_key_for_windows(int scancode, int e0);        // set 1 scan code, with or without the E0 prefix
 const char *nk_key_name_for_mac(int keycode, int keyboard); // what to show for a key that types no letter, or NULL
 const char *nk_key_name_for_windows(int scancode, int e0);
-// Leave out the repeats of a held key. `shows` floats up on a keycap and is dropped with it; NULL shows nothing.
-void nk_key(NekoCore *, int spot, int down, const char *shows);
+// Leave out the repeats of a held key. `shows` pops up in front of the keyboard and is dropped again; NULL shows nothing.
+void nk_key(NekoCore *, int key, int down, const char *shows);
 void nk_set_letters(NekoCore *, int on);             // whether they do; they do to begin with
 void nk_release_keys(NekoCore *);                    // after losing track of which keys are down
 void nk_set_private(NekoCore *, int on);             // a password is being typed: eyes shut, no key moves
 
-// The person's own mouse, wherever it is on the desktop. Used the same way: only for what the cats do next.
-enum { NK_LEFT, NK_RIGHT };
-void nk_mouse(NekoCore *, double x, double y);        // 0..1 from the top left of all the screens together
-void nk_mouse_button(NekoCore *, int button, int down);
-void nk_mouse_wheel(NekoCore *, double notches);      // away from the person is positive
-
-// Seconds since the hands last did something with the keys, or with the mouse.
-enum { NK_KEYS, NK_MOUSE };
-double nk_rested(const NekoCore *, int hand);
+// The person's own mouse, wherever it is. Used the same way: only for what the cats do next.
+void nk_pointer(NekoCore *, double x, double y);      // in scene units, from the top left of the scene; the cats look there
+void nk_click(NekoCore *);                            // both paws press once
 
 int nk_tick(NekoCore *, double now); // returns NK_STILL, NK_SLOW or NK_LIVELY
 int nk_sprites(NekoCore *, const NkSprite **out);
@@ -87,11 +73,11 @@ void nk_pet(NekoCore *, int breed);
 const char *nk_next_sound(NekoCore *);
 int nk_purring(const NekoCore *);
 
-// Kneads counted for one local day (yyyymmdd); starts again from zero when the day changes.
+// Presses counted for one local day (yyyymmdd); starts again from zero when the day changes.
 void nk_load_today(NekoCore *, int day, int64_t count);
 int nk_today(const NekoCore *, int64_t *count);
 
-// Every cat awake, smiling and kneading: the picture on the daily card.
+// Every cat awake and smiling, one of them pressing a key: the picture on the daily card.
 void nk_pose_for_card(NekoCore *);
 
 // Nearest place for a w*h box that is fully on one of the screens.
@@ -100,6 +86,8 @@ void nk_keep_on_screen(double *x, double *y, double w, double h, const NkRect *s
 // Scripted input for tests and filming. Lines:
 //   type <at s> <per second> <text>    \n is enter, \b is backspace
 //   keys <from s> <to s> <per second>  any words
+//   click <at s>                       a mouse button
+//   look <at s> <x> <y>                the pointer goes there, in scene units
 //   private <from s> <to s>            a password field
 //   pet <at s> <breed>
 typedef struct NkScript NkScript;
