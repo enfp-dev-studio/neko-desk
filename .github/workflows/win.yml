@@ -22,6 +22,10 @@ jobs:
         run: cmake -S win -B build/win && cmake --build build/win --config Release
       - name: What keys type on many layouts
         run: cmake --build build/win --config Release --target letters && ./build/win/Release/letters.exe
+      - name: Where the time of a frame goes
+        if: always()
+        timeout-minutes: 3
+        run: cmake --build build/win --config Release --target frames && ./build/win/Release/frames.exe
       - name: Type and click for real
         if: always()
         run: ./tests/win/check.ps1 "build/win/Release/Neko Desk.exe" out
@@ -33,3 +37,19 @@ jobs:
             out
             build/win/Release/Neko Desk.exe
           retention-days: 30
+  # Adding Korean to Windows takes minutes, so only when asked for.
+  hangul:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: cmake -S win -B build/win && cmake --build build/win --config Release --target letters
+      - name: Type with the Korean input method
+        run: ./tests/win/hangul.ps1 build/win/Release/letters.exe out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: win-hangul
+          path: out
