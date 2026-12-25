@@ -6,6 +6,7 @@
 //        drive --type <n>           n presses, a different key each time
 //        drive --click <button>     a button in the greeting; fails when it is not there
 //        drive --mouse <x> <y>      a click somewhere on the screen
+//        drive --use-mouse          moves about, clicks left four times and right once, turns the wheel by five
 //        drive --quit
 import AppKit
 import AVFoundation
@@ -212,7 +213,7 @@ func measure(film: String, into result: String) async throws {
         case .slow, .brisk, .fast:
             let filmed = frames.filter { $0 >= part.0 && $0 < until }.count, gaps = zip(during.dropFirst(), during).map { $0 - $1 }
             results["movement, \(part.1)"] = ["film frames": filmed, "of them different": during.count, "longest gap ms": Int((gaps.max() ?? 0) * 1000)]
-            let restUntil = i + 2 < parts.count ? parts[i + 2].0 : until
+            let restUntil = until + 1.1 // the next press comes after 1.2 s
             let tail = (keys.last { $0 >= until && $0 < restUntil } ?? until) - until
             check("still moving after \(part.1), s", tail < 0.5, (tail * 100).rounded() / 100)
         case .password:
@@ -349,6 +350,26 @@ case "--mouse":
         mouse(type, at)
         usleep(100_000)
     }
+    exit(0)
+case "--use-mouse":
+    let screen = CGDisplayBounds(CGMainDisplayID()), middle = CGPoint(x: screen.midX, y: screen.midY)
+    for i in 0...40 { // from the middle to three quarters across and down
+        mouse(.mouseMoved, CGPoint(x: middle.x + screen.width * Double(i) / 160, y: middle.y + screen.height * Double(i) / 160))
+        usleep(20_000)
+    }
+    let at = CGPoint(x: screen.width * 0.75, y: screen.height * 0.75)
+    func click(_ down: CGEventType, _ up: CGEventType, _ button: CGMouseButton) {
+        for type in [down, up] {
+            CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: at, mouseButton: button)!.post(tap: .cghidEventTap)
+            usleep(60_000)
+        }
+        usleep(600_000) // or it is a double click
+    }
+    for _ in 0..<3 { click(.leftMouseDown, .leftMouseUp, .left) }
+    CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 1, wheel1: 5, wheel2: 0, wheel3: 0)!.post(tap: .cghidEventTap)
+    usleep(300_000)
+    click(.rightMouseDown, .rightMouseUp, .right)
+    click(.leftMouseDown, .leftMouseUp, .left) // closes what the right click opened
     exit(0)
 case "--measure":
     Task {

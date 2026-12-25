@@ -2,7 +2,7 @@ name: macOS
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "win/**", "tests/win/**", ".github/workflows/win.yml"]
+    paths-ignore: ["**.md", "site/**", "tools/make_site.py", "win/**", "tests/win/**", ".github/workflows/win.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,8 +35,9 @@ jobs:
           open "build/Neko Desk.app" --args -greeted YES
           sleep 4
           screencapture -x out/start.png
-          screencapture -v -V 85 -x out/typing.mov &
+          screencapture -v -V 92 -x out/typing.mov &
           film=$!
+          sleep 6 # it takes a while to start filming
           ok=0; build/drive out/result.json || ok=$?
           screencapture -x out/end.png
           wait $film || true

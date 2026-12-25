@@ -2,7 +2,7 @@ import AppKit
 import AVFoundation
 import CoreVideo
 
-/// Runs the cats: passes on the keys, follows the pointer, and draws only when something moves.
+/// Runs the cats: passes on the keys and the mouse, and draws only when something moves.
 final class Stage {
     let window = CatsWindow()
     let core = nk_create(UInt32.random(in: 1...UInt32.max))!
@@ -11,6 +11,8 @@ final class Stage {
 
     private(set) var isPrivate = false
     private var keys: Keys?
+    private var mouse: Mouse?
+    private var desktop = CGRect(x: 0, y: 0, width: 1, height: 1) // all the screens together
     private let script = Options.script.map { nk_script(try! String(contentsOfFile: $0, encoding: .utf8))! }
     private let started = CACurrentMediaTime()
     private let sounds = Sounds()
@@ -77,6 +79,9 @@ final class Stage {
             nk_key(core, spot, down ? 1 : 0)
             if down, !lively, !hiddenForFullscreen { tick() }
         }, onLost: { [unowned self] in nk_release_keys(core) })
+        mouse = Mouse(core: core, onClick: { [unowned self] in
+            if !lively, !hiddenForFullscreen { tick() }
+        })
     }
 
     /// Nothing to ask for when a script does the typing.
@@ -100,6 +105,7 @@ final class Stage {
     }
 
     private func layOut() {
+        desktop = NSScreen.screens.reduce(.null) { $0.union($1.frame) }
         let size = contentInView.size
         if let saved = Settings.place {
             place = keepOnScreen(saved, size, NSScreen.screens.map(\.frame))
@@ -134,13 +140,14 @@ final class Stage {
 
     /// Lets clicks through to whatever is behind, except on a cat or the keyboard.
     private func followPointer() {
-        let mouse = NSEvent.mouseLocation
+        let at = NSEvent.mouseLocation
+        mouse?.follow(at, on: desktop)
         guard press == nil else { return }
-        let p = scenePoint(mouse)
+        let p = scenePoint(at)
         let through = Settings.clickThrough || nk_hit(core, p.x, p.y) == Int32(NK_HIT_NONE)
         if window.ignoresMouseEvents != through { window.ignoresMouseEvents = through }
-        if mouse != pointer, !Settings.clickThrough { nk_hover(core, p.x, p.y) }
-        pointer = mouse
+        if at != pointer, !Settings.clickThrough { nk_hover(core, p.x, p.y) }
+        pointer = at
     }
 
     private func drag() {
@@ -155,6 +162,7 @@ final class Stage {
     }
 
     private func release() {
+        drag() // the last bit of the way
         guard let held = press else { return }
         press = nil
         if held.dragging {

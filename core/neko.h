@@ -44,10 +44,20 @@ void nk_key(NekoCore *, int spot, int down);         // leave out the repeats of
 void nk_release_keys(NekoCore *);                    // after losing track of which keys are down
 void nk_set_private(NekoCore *, int on);             // a password is being typed: eyes shut, no key moves
 
+// The person's own mouse, wherever it is on the desktop. Used the same way: only for what the cats do next.
+enum { NK_LEFT, NK_RIGHT };
+void nk_mouse(NekoCore *, double x, double y);        // 0..1 from the top left of all the screens together
+void nk_mouse_button(NekoCore *, int button, int down);
+void nk_mouse_wheel(NekoCore *, double notches);      // away from the person is positive
+
+// Seconds since the hands last did something with the keys, or with the mouse.
+enum { NK_KEYS, NK_MOUSE };
+double nk_rested(const NekoCore *, int hand);
+
 int nk_tick(NekoCore *, double now); // returns NK_STILL, NK_SLOW or NK_LIVELY
 int nk_sprites(NekoCore *, const NkSprite **out);
 
-// Pointer, in scene units.
+// Pointer over the cats' window, in scene units.
 int nk_hit(const NekoCore *, double x, double y);
 void nk_hover(NekoCore *, double x, double y); // rubbing a cat pets it
 void nk_pet(NekoCore *, int breed);

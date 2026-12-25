@@ -127,6 +127,17 @@ struct Cat {
     float rub = 0;
 };
 
+// Who does what. Two cats share the keys, split down the middle, and one looks after the mouse.
+enum Role { LEFT_KEYS, RIGHT_KEYS, MOUSE, ROLES };
+constexpr float kMiddle = 5.6f; // in key widths
+
+struct Mouse {
+    float x = 0.5f, y = 0.5f;
+    bool down[2] = {};
+    bool dragging = false; // moved with the left button down
+    float wheel = 0;       // turned since the last tick
+};
+
 struct Particle { int image; float x, y, size; double at; };
 
 constexpr double kBlink = 0.13;
@@ -150,6 +161,9 @@ struct NekoCore {
     double lastDown = -10, streakFrom = 0, nextSparkle = 0;
     std::vector<int> pressed;         // spots pressed since the last tick
     std::array<int, NK_SPOTS> held{}; // real keys that are down on each spot
+    Mouse mouse;
+    std::array<double, 2> rested{};   // since the keys and since the mouse were last used
+    std::array<int, ROLES> cast = {NK_RUSSIAN, NK_RAGDOLL, NK_CHEESE}; // swap two of these and the cats trade places
     bool started = false, excited = false, isPrivate = false;
     float hoverX = 0, hoverY = 0;
     int hoverCat = NK_HIT_NONE;
@@ -266,21 +280,20 @@ struct NekoCore {
         }
     }
 
-    // Each cat looks after its share of the keyboard, left to right. The space bar goes to whoever rested longest.
+    // The cat for one side of the keyboard. One alone takes both sides; the one with the mouse steps in only when neither is here.
+    int catFor(Role side) const {
+        for (int b : {cast[side], cast[side == LEFT_KEYS ? RIGHT_KEYS : LEFT_KEYS], cast[MOUSE]})
+            if (cats[size_t(b)].on) return b;
+        return -1;
+    }
     int catFor(int spot) const {
-        int on[NK_BREEDS], n = 0, who = -1;
-        for (int b = 0; b < NK_BREEDS; b++)
-            if (cats[b].on) on[n++] = b;
         const Place &at = kPlaces[spot];
-        int mine = std::min(int((at.column + at.width / 2) / kColumns * float(n)), n - 1);
-        double best = 1e18;
-        for (int i = 0; i < n; i++) {
-            const Cat &c = cats[on[i]];
-            if (!c.steps.empty()) continue; // still waking up: the nearest one helps out
-            double score = spot == AT_SPACE ? c.knead.at : std::abs(i - mine);
-            if (score < best) { best = score; who = on[i]; }
-        }
-        return who;
+        bool onLeft = at.column + at.width / 2 < kMiddle;
+        int mine = catFor(onLeft ? LEFT_KEYS : RIGHT_KEYS), other = catFor(onLeft ? RIGHT_KEYS : LEFT_KEYS);
+        bool ready = cats[size_t(mine)].steps.empty(), otherReady = cats[size_t(other)].steps.empty();
+        if (spot == AT_SPACE && ready && otherReady) // whoever rested longer
+            return cats[size_t(other)].knead.at < cats[size_t(mine)].knead.at ? other : mine;
+        return ready ? mine : otherReady ? other : -1; // the other one helps out while this one wakes up
     }
     void press(int spot) {
         int who = catFor(spot);
@@ -295,6 +308,26 @@ struct NekoCore {
         if (down) pressed.push_back(spot);
     }
     void releaseKeys() { held.fill(0); }
+
+    void moveMouse(float x, float y) {
+        x = clamp01(x);
+        y = clamp01(y);
+        if (x == mouse.x && y == mouse.y) return;
+        mouse.x = x;
+        mouse.y = y;
+        mouse.dragging = mouse.down[NK_LEFT];
+        rested[NK_MOUSE] = 0;
+    }
+    void mouseButton(int button, bool down) {
+        if (button != NK_LEFT && button != NK_RIGHT) return;
+        mouse.down[button] = down;
+        if (button == NK_LEFT) mouse.dragging = false;
+        rested[NK_MOUSE] = 0;
+    }
+    void mouseWheel(float notches) {
+        mouse.wheel += notches;
+        rested[NK_MOUSE] = 0;
+    }
     void setPrivate(bool on) {
         if (on == isPrivate) return;
         isPrivate = on;
@@ -306,7 +339,7 @@ struct NekoCore {
 
     void typed() {
         count += int64_t(pressed.size());
-        idle = 0;
+        idle = rested[NK_KEYS] = 0;
         nextHabit = kRestAfter;
         if (now - lastDown > 1) { streakFrom = now; recent.clear(); }
         lastDown = now;
@@ -392,11 +425,13 @@ struct NekoCore {
         if (int64_t(t) != int64_t(now) || !day) rollDay();
         now = t;
         idle += dt * speed;
+        for (double &r : rested) r += dt * speed;
         for (auto &c : cats) c.rub = std::max(0.f, c.rub - float(dt) * 120);
 
         if (!pressed.empty()) typed();
         for (int keys : held)
-            if (keys) idle = 0; // holding a key: someone is there
+            if (keys) idle = rested[NK_KEYS] = 0; // holding a key: someone is there
+        if (mouse.down[NK_LEFT] || mouse.down[NK_RIGHT]) rested[NK_MOUSE] = 0;
 
         for (int b = 0; b < NK_BREEDS; b++) {
             Cat &c = cats[b];
@@ -429,6 +464,7 @@ struct NekoCore {
         fx.erase(std::remove_if(fx.begin(), fx.end(), [&](const Particle &p) { return now - p.at > kFxLife; }), fx.end());
 
         draw();
+        mouse.wheel = 0;
         return liveliness();
     }
 
@@ -615,6 +651,11 @@ void nk_set_rest_speed(NekoCore *c, double speed) { c->speed = speed; }
 void nk_key(NekoCore *c, int spot, int down) { c->key(spot, down != 0); }
 void nk_release_keys(NekoCore *c) { c->releaseKeys(); }
 void nk_set_private(NekoCore *c, int on) { c->setPrivate(on != 0); }
+
+void nk_mouse(NekoCore *c, double x, double y) { c->moveMouse(float(x), float(y)); }
+void nk_mouse_button(NekoCore *c, int button, int down) { c->mouseButton(button, down != 0); }
+void nk_mouse_wheel(NekoCore *c, double notches) { c->mouseWheel(float(notches)); }
+double nk_rested(const NekoCore *c, int hand) { return c->rested[size_t(hand)]; }
 
 int nk_tick(NekoCore *c, double now) { return c->tick(now); }
 int nk_sprites(NekoCore *c, const NkSprite **out) {

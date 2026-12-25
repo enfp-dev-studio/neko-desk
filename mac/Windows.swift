@@ -48,6 +48,7 @@ final class Hello: NSObject, NSPopoverDelegate {
         content.view = stack
         content.preferredContentSize = stack.fittingSize
         popover.contentViewController = content
+        popover.positioningRect = stage.contentInView // a new size would leave it hanging in the air
     }
     private func button(_ name: Int, _ action: Selector, main: Bool = false) -> NSButton {
         let button = NSButton(title: text(name), target: self, action: action)
@@ -90,6 +91,7 @@ final class Windows: NSObject {
         let isNew = open[title] == nil
         open[title] = window
         window.isReleasedWhenClosed = false
+        window.level = stage.window.level + 1 // the cats must not sit on our own buttons
         window.title = text(title).replacingOccurrences(of: "…", with: "")
         window.contentView = content
         window.setContentSize(content.fittingSize)
@@ -128,7 +130,7 @@ final class Windows: NSObject {
         let data = cardPNG
         panel.beginSheetModal(for: window) { answer in
             guard answer == .OK, let url = panel.url else { return }
-            do { try data.write(to: url) } catch { NSAlert(error: error).runModal() }
+            do { try data.write(to: url) } catch { NSAlert(error: error).beginSheetModal(for: window) }
         }
     }
 

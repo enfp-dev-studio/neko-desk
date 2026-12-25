@@ -9,6 +9,7 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 
+#include <array>
 #include <atomic>
 #include <functional>
 #include <map>
@@ -109,6 +110,8 @@ private:
     LRESULT handle(UINT, WPARAM, LPARAM);
     void layOut();
     void key(const RAWKEYBOARD &);
+    void clicked(const RAWMOUSE &);
+    void followMouse();
     void tick();
     void pace();
     void drag();
@@ -126,6 +129,7 @@ private:
     bool hidden = false, pressing = false, dragging = false;
     POINT pressMouse{}, pressPlace{};
     std::vector<bool> down = std::vector<bool>(512); // real keys, only to leave out the repeats of a held one
+    std::array<bool, 2> buttons{};                    // of the mouse
     int64_t saved = -1;
     std::thread clock;
     std::atomic<int> wait{40}; // ms until the next frame; 0 follows the screen

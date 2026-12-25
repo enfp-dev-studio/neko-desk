@@ -121,9 +121,9 @@ constexpr const char *kText[][NK_LANGUAGES] = {
      "Version",
      "バージョン"},
     // ABOUT_PRIVACY
-    {"어떤 키를 눌렀는지는 고양이가 그 자리를 누르는 순간에만 쓰고, 저장하거나 보내지 않아요. 남기는 건 오늘 몇 번 눌렀는지뿐이에요. 비밀번호 칸에서는 눈을 감아요. 스스로 인터넷에 연결하지 않아요.",
-     "Which key you pressed is used only at that moment, to press the same spot. It is never saved or sent; only today's number of presses is kept. In password fields the cats close their eyes. The app never goes online by itself.",
-     "どのキーを押したかは、ねこが同じ場所を押すその瞬間にだけ使い、保存も送信もしません。残すのは今日の回数だけです。パスワード欄では目を閉じます。自分からインターネットにつなぐこともありません。"},
+    {"어떤 키를 눌렀는지, 마우스가 어디 있는지는 고양이가 따라 하는 그 순간에만 쓰고, 저장하거나 보내지 않아요. 남기는 건 오늘 키를 몇 번 눌렀는지뿐이에요. 비밀번호 칸이라고 앱이 알려 주면 눈을 감아요. 스스로 인터넷에 연결하지 않아요.",
+     "Which key you pressed and where the mouse is are used only at that moment, for the cats to follow. They are never saved or sent; only today's number of key presses is kept. When an app says a field is for a password, the cats close their eyes. The app never goes online by itself.",
+     "どのキーを押したか、マウスがどこにあるかは、ねこがまねをするその瞬間にだけ使い、保存も送信もしません。残すのは今日キーを押した回数だけです。アプリがパスワード欄だと知らせると、ねこは目を閉じます。自分からインターネットにつなぐこともありません。"},
     // ABOUT_ART
     {"그림은 AI 도구로 그렸어요. 그림과 앱 이름의 권리는 enfpdev에 있어요. 울음과 골골 소리는 Freesound의 CC0 녹음이에요.",
      "The pictures were drawn with AI tools. The artwork and app name belong to enfpdev. Meows and purrs are CC0 recordings from Freesound.",

@@ -13,6 +13,23 @@ expect() { [ "$2" = "$3" ] && echo "ok   $1: $2" || { echo "FAIL $1: $2, not $3"
 failed=0
 trap 'build/drive --quit' EXIT
 
+# The mouse needs no permission: an app that was allowed nothing hears it.
+probe=build/HearsMouse.app/Contents
+mkdir -p $probe/MacOS
+clang -c tests/mac/hears-mouse/heard.c -o build/heard.o
+swiftc -O -import-objc-header tests/mac/hears-mouse/heard.h tests/mac/hears-mouse/main.swift mac/Mouse.swift build/heard.o -o $probe/MacOS/HearsMouse
+plutil -create xml1 $probe/Info.plist
+plutil -insert CFBundleIdentifier -string com.enfpdev.nekodesk.hearsmouse $probe/Info.plist
+plutil -insert CFBundleExecutable -string HearsMouse $probe/Info.plist
+codesign --force --sign - build/HearsMouse.app
+rm -f "$out/mouse.txt"
+open build/HearsMouse.app --args "$PWD/$out/mouse.txt"
+sleep 2
+build/drive --use-mouse
+for _ in $(seq 30); do [ -e "$out/mouse.txt" ] && break; sleep 0.5; done
+expect "mouse without permission" "$(cat "$out/mouse.txt")" \
+    "may listen to keys false, trusted false: left 4 down 4 up, right 1 down 1 up, wheel turned, moved yes, ended at 0.75 0.75"
+
 start
 shot 1-first-launch
 build/drive --type 12

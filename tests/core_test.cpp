@@ -197,25 +197,49 @@ static int whoPresses(Desk &d, char key) {
 }
 static void eachCatLooksAfterItsShare() {
     Desk d;
-    for (char c : std::string("qwaszx1")) CHECK(whoPresses(d, c) == NK_CHEESE);
-    for (char c : std::string("tyghvb6")) CHECK(whoPresses(d, c) == NK_RUSSIAN);
-    for (char c : std::string("opkl.\n\b=")) CHECK(whoPresses(d, c) == NK_RAGDOLL);
+    for (char c : std::string("qwertyasdfgzxcvb16")) CHECK(whoPresses(d, c) == NK_RUSSIAN);
+    for (char c : std::string("uiophjklnm,.\n\b7=")) CHECK(whoPresses(d, c) == NK_RAGDOLL);
     whoPresses(d, 'q');
-    whoPresses(d, 'p');
-    CHECK(whoPresses(d, ' ') == NK_RUSSIAN); // rested longest
-    nk_set_cats(d.core, 1 << NK_CHEESE | 1 << NK_RAGDOLL);
-    CHECK(whoPresses(d, 't') == NK_CHEESE && whoPresses(d, 'h') == NK_RAGDOLL);
-    nk_set_cats(d.core, 1 << NK_RUSSIAN);
+    CHECK(whoPresses(d, ' ') == NK_RAGDOLL); // rested longer
+    CHECK(whoPresses(d, ' ') == NK_RUSSIAN);
+    for (int alone : {NK_CHEESE, NK_RUSSIAN, NK_RAGDOLL}) {
+        nk_set_cats(d.core, 1 << alone);
+        CHECK(whoPresses(d, 'q') == alone && whoPresses(d, 'p') == alone && whoPresses(d, ' ') == alone);
+    }
+    nk_set_cats(d.core, 1 << NK_CHEESE | 1 << NK_RAGDOLL); // the mouse stays with its cat
+    CHECK(whoPresses(d, 'q') == NK_RAGDOLL && whoPresses(d, 'p') == NK_RAGDOLL);
+    nk_set_cats(d.core, 1 << NK_RUSSIAN | 1 << NK_CHEESE);
     CHECK(whoPresses(d, 'q') == NK_RUSSIAN && whoPresses(d, 'p') == NK_RUSSIAN);
+}
+static void handsRestSeparately() {
+    Desk d;
+    auto rested = [&](int hand) { return nk_rested(d.core, hand); };
+    d.rest(3);
+    nk_mouse(d.core, 0.2, 0.7);
+    d.press(0.02);
+    CHECK(rested(NK_KEYS) < 0.1 && rested(NK_MOUSE) < 0.1);
+    d.rest(2);
+    nk_mouse(d.core, 0.2, 0.7); // told again, but still in the same place
+    d.press(0.02);
+    CHECK(rested(NK_KEYS) < 0.1 && rested(NK_MOUSE) > 1.9);
+    nk_mouse_button(d.core, NK_LEFT, 1);
+    d.rest(5);
+    CHECK(rested(NK_KEYS) > 4.9 && rested(NK_MOUSE) < 0.1);
+    nk_mouse_button(d.core, NK_LEFT, 0);
+    d.rest(5);
+    CHECK(rested(NK_MOUSE) > 4.9);
+    nk_mouse_wheel(d.core, -1);
+    CHECK(rested(NK_MOUSE) == 0 && rested(NK_KEYS) > 9.9);
+    CHECK(d.count() == 2); // the mouse is never counted
 }
 static void passwordsMoveNothing() {
     Desk d;
     nk_key(d.core, AT_A, 1);
     nk_set_private(d.core, 1);
-    float still = d.top("keyboard/cap_cheese.png");
+    float still = d.top("keyboard/cap_russian.png");
     for (int i = 0; i < 60; i++) {
         d.press(1 / 60., 'a');
-        CHECK(d.top("keyboard/cap_cheese.png") == still && d.shows("cats/cheese/desk/eyes_closed.png") && !d.shows("cats/cheese/desk/eyes_open.png"));
+        CHECK(d.top("keyboard/cap_russian.png") == still && d.shows("cats/cheese/desk/eyes_closed.png") && !d.shows("cats/cheese/desk/eyes_open.png"));
     }
     CHECK(d.count() == 0);
     d.rest(60);
@@ -281,6 +305,7 @@ int main() {
     countsEveryPress();
     someoneHoldingAKeyIsThere();
     eachCatLooksAfterItsShare();
+    handsRestSeparately();
     passwordsMoveNothing();
     everyKeyHasItsPlace();
     movesAtOnceAndStopsSoon();
