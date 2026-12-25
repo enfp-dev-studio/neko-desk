@@ -29,16 +29,23 @@ jobs:
         if: always()
         timeout-minutes: 3
         run: ./build/win/Release/frames.exe
+      - name: Pack the download, and unpack it to test what people get
+        run: |
+          Copy-Item LICENSE build/win/Release/LICENSE.txt
+          Compress-Archive "build/win/Release/Neko Desk.exe", build/win/Release/LICENSE.txt Neko-Desk-Windows.zip
+          Expand-Archive Neko-Desk-Windows.zip unpacked
       - name: Type and click for real
         if: always()
-        run: ./tests/win/check.ps1 "build/win/Release/Neko Desk.exe" out
+        run: |
+          Copy-Item build/win/Release/watch.exe unpacked
+          ./tests/win/check.ps1 "unpacked/Neko Desk.exe" out
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: win-run
           path: |
             out
-            build/win/Release/Neko Desk.exe
+            Neko-Desk-Windows.zip
           retention-days: 30
   # Changes the language of this Windows, and may have to fetch it first, so only when asked for.
   hangul:
