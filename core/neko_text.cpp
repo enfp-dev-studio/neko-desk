@@ -157,9 +157,9 @@ constexpr const char *kText[][NK_LANGUAGES] = {
      "Let the cats see which key goes down",
      "ねこにキーの場所を見せてください"},
     // ASK_BODY
-    {"친 키와 같은 자리를 고양이가 눌러요. 그러려면 macOS의 ‘입력 모니터링’ 허락이 필요해요.\n\n• 친 글자는 잠깐 떠올랐다 사라지고, 저장하거나 보내지 않아요\n• 비밀번호 칸에서는 눈을 감고 아무것도 누르지 않아요\n• 스스로 인터넷에 연결하지 않아요",
-     "The cats press the same spot you do. For that, macOS asks you to allow Input Monitoring.\n\n• What you type floats up for a moment and is gone, never saved or sent\n• In password fields the cats close their eyes and press nothing\n• The app never goes online by itself",
-     "あなたが押したキーと同じ場所をねこが押します。そのためにmacOSの「入力監視」の許可が必要です。\n\n• 打った文字は少しのあいだ浮かんで消え、保存も送信もしません\n• パスワード欄では目を閉じて、何も押しません\n• 自分からインターネットにつなぐことはありません"},
+    {"내가 칠 때마다 고양이도 같은 쪽 글쇠를 눌러요. 그러려면 macOS의 ‘입력 모니터링’ 허락이 필요해요.\n\n• 친 글자는 잠깐 떠올랐다 사라지고, 저장하거나 보내지 않아요\n• 비밀번호 칸에서는 눈을 감고 아무것도 누르지 않아요\n• 스스로 인터넷에 연결하지 않아요",
+     "Each time you type, the cats press a key on the same side. For that, macOS asks you to allow Input Monitoring.\n\n• What you type floats up for a moment and is gone, never saved or sent\n• In password fields the cats close their eyes and press nothing\n• The app never goes online by itself",
+     "あなたが打つたびに、ねこも同じ側のキーを押します。そのためにmacOSの「入力監視」の許可が必要です。\n\n• 打った文字は少しのあいだ浮かんで消え、保存も送信もしません\n• パスワード欄では目を閉じて、何も押しません\n• 自分からインターネットにつなぐことはありません"},
     // ALLOW
     {"허용하기",
      "Allow…",
