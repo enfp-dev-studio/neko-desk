@@ -124,7 +124,7 @@ int main(int count, char **words) {
         double beat = (now() - start) * rate;
         int scan = number(8 + sent % (count - 8));
         if (!down && beat >= sent && now() < end) press(scan, down = true), last = 1000 * (now() - start);
-        if (down && beat >= sent + 0.45) press(scan, down = false), sent++;
+        if (down && beat >= sent + std::min(0.45, 0.08 * rate)) press(scan, down = false), sent++;
         if (double shown = screen.changed()) changes.push_back(1000 * (shown - start));
     }
     std::printf("%d\n%.1f\n", sent, last);
