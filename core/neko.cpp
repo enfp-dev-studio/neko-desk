@@ -1,6 +1,6 @@
 #include "neko.h"
+#include "keycaps.h"
 #include "keys.h"
-#include "shapes.h"
 
 #include <algorithm>
 #include <array>
@@ -162,7 +162,10 @@ struct NekoCore {
     std::deque<double> recent; // presses in the last five seconds
     double now = 0, idle = 0, speed = 1, nextHabit = 0;
     double lastDown = -10, streakFrom = 0, nextSparkle = 0;
-    std::vector<int> pressed;         // spots pressed since the last tick
+    struct Pressed { int spot; char shows[16]; };
+    std::vector<Pressed> pressed;     // since the last tick
+    Keycaps keycaps;
+    bool letters = true;              // float up what is typed
     std::array<int, NK_SPOTS> held{}; // real keys that are down on each spot
     Mouse mouse;
     std::array<double, 2> rested{};   // since the keys and since the mouse were last used
@@ -298,17 +301,24 @@ struct NekoCore {
             return cats[size_t(other)].knead.at < cats[size_t(mine)].knead.at ? other : mine;
         return ready ? mine : otherReady ? other : -1; // the other one helps out while this one wakes up
     }
-    void press(int spot) {
-        int who = catFor(spot);
+    void press(const Pressed &p) {
+        int who = catFor(p.spot);
+        if (letters && *p.shows) {
+            Pt over{cats[size_t(who >= 0 ? who : catFor(LEFT_KEYS))].x, motion::capY};
+            keycaps.pop(p.shows, over, 1 / motion::ptPerPx, now, rng);
+        }
         if (who >= 0) return kneadPress(who);
         for (int b = 0; b < NK_BREEDS; b++) // everyone is still waking up: a key gives way under one of them
             if (cats[b].on && cats[b].waking && cats[b].startled) kneadPress(b);
     }
 
-    void key(int spot, bool down) {
+    void key(int spot, bool down, const char *shows) {
         if (isPrivate || spot < 0 || spot >= NK_SPOTS) return;
         held[size_t(spot)] = std::max(0, held[size_t(spot)] + (down ? 1 : -1));
-        if (down) pressed.push_back(spot);
+        if (!down) return;
+        Pressed p{spot, {}};
+        if (shows) std::snprintf(p.shows, sizeof p.shows, "%s", shows);
+        pressed.push_back(p);
     }
     void releaseKeys() { held.fill(0); }
 
@@ -335,6 +345,7 @@ struct NekoCore {
         if (on == isPrivate) return;
         isPrivate = on;
         pressed.clear();
+        keycaps.all.clear();
         releaseKeys();
         for (int b = 0; b < NK_BREEDS; b++)
             if (on && !cats[b].asleep) sitDown(b);
@@ -358,9 +369,9 @@ struct NekoCore {
         for (int b = 0; b < NK_BREEDS; b++)
             if (cats[b].on && !cats[b].asleep && !cats[b].waking && !cats[b].steps.empty()) sitDown(b); // drop the habit and knead
 
-        for (int spot : pressed) {
+        for (const Pressed &p : pressed) {
             recent.push_back(now);
-            press(spot);
+            press(p);
         }
         pressed.clear();
     }
@@ -464,6 +475,7 @@ struct NekoCore {
             nextSparkle = now + 4;
         }
         excited = fast;
+        keycaps.step(std::min(float(dt), 1 / 25.f));
         fx.erase(std::remove_if(fx.begin(), fx.end(), [&](const Particle &p) { return now - p.at > kFxLife; }), fx.end());
 
         draw();
@@ -472,7 +484,7 @@ struct NekoCore {
     }
 
     int liveliness() const {
-        if (!fx.empty()) return NK_LIVELY;
+        if (!fx.empty() || !keycaps.all.empty()) return NK_LIVELY;
         for (int b = 0; b < NK_BREEDS; b++) {
             const Cat &c = cats[b];
             if (!c.on) continue;
@@ -487,7 +499,7 @@ struct NekoCore {
     // ── Drawing ──
     void add(int image, const Mat &m, float alpha, int who, float rows = 1e9f) {
         rows = std::min(rows, float(images[size_t(image)].h));
-        sprites.push_back({image, rows, m.a, m.b, m.c, m.d, m.tx, m.ty, alpha, nullptr, nullptr, 0, 0, 0});
+        sprites.push_back({image, rows, m.a, m.b, m.c, m.d, m.tx, m.ty, alpha, nullptr, nullptr, 0, 0, 0, nullptr});
         owner.push_back(who);
     }
     void addCurve(int kind, const std::vector<std::vector<Pt>> &paths, uint32_t color, float width, int who, float alpha = 1) {
@@ -496,15 +508,30 @@ struct NekoCore {
             points.insert(points.end(), path.begin(), path.end());
             ends.push_back(int(points.size() - from));
         }
-        sprites.push_back({kind, 0, 1, 0, 0, 1, 0, 0, alpha, nullptr, nullptr, int(paths.size()), width, color});
+        sprites.push_back({kind, 0, 1, 0, 0, 1, 0, 0, alpha, nullptr, nullptr, int(paths.size()), width, color, nullptr});
         owner.push_back(who);
+    }
+    void addKeycaps() {
+        constexpr float u = 1 / motion::ptPerPx, line = 1.6f, deep = 3.2f; // the rim, and how far it shows below
+        for (const Keycap &k : keycaps.all) {
+            float s = sizeOf(k) * u, alpha = alphaOf(k), w = widthOf(k), h = kKeycapHeight;
+            auto box = [&](float grow, float r, float down) { return roundedBox((w + 2 * grow) * s, (h + 2 * grow) * s, r * s, k.turn, k.at + Pt{0, down * s}); };
+            // The rim is a ring, so that nothing dark shows through the face as it fades.
+            std::vector<Pt> rim = box(line, 7.5f, 0), low = box(line, 7.5f, deep);
+            std::copy(low.begin(), low.begin() + long(rim.size() / 2), rim.begin()); // the two lower corners
+            addCurve(NK_FILL, {rim, box(-1.4f, 5.4f, 0)}, 0x080808, 0, NK_HIT_NONE, alpha);
+            addCurve(NK_FILL, {box(-1.2f, 5.6f, 0)}, 0xFFFCF6, 0, NK_HIT_NONE, alpha);
+            float c = std::cos(k.turn), d = std::sin(k.turn);
+            sprites.push_back({NK_TEXT, 0, c, d, -d, c, k.at.x, k.at.y, alpha, nullptr, nullptr, 0, (w > 26 ? 12 : 15.5f) * s, 0x342248, k.shows});
+            owner.push_back(NK_HIT_NONE);
+        }
     }
     // The lists have stopped growing: now the sprites can point into them.
     void placeCurves() {
         const NkPoint *point = points.data();
         const int *end = ends.data();
         for (NkSprite &s : sprites) {
-            if (s.image >= 0 || !s.paths) continue;
+            if (!s.paths) continue;
             s.points = point;
             s.ends = end;
             point += end[s.paths - 1];
@@ -604,13 +631,14 @@ struct NekoCore {
                 Mat::move(p.x, p.y - kFxRise * easeOut(t / 1.1f)) * Mat::scale(s, s) * Mat::move(-im.w / 2.f, -im.h / 2.f),
                 1 - clamp01((t - 0.4f) / 1.1f), NK_HIT_NONE);
         }
+        addKeycaps();
         placeCurves();
     }
 };
 
 struct NkScript {
     enum Kind { DOWN, UP, PET, PRIVATE, PUBLIC };
-    struct Event { double at; Kind kind; int what; };
+    struct Event { double at; Kind kind; int what; char shows[8]; };
     std::vector<Event> events;
     size_t next = 0;
 
@@ -618,8 +646,11 @@ struct NkScript {
         for (size_t i = 0; i < text.size(); i++) {
             double at = from + (double(i) + 0.3 * std::sin(double(i) * 2.1)) / rate; // people do not type like a metronome
             int spot = spotForCharacter(text[i]);
-            events.push_back({at, DOWN, spot});
-            events.push_back({at + std::min(0.07, 0.45 / rate), UP, spot});
+            Event down{at, DOWN, spot, {char(std::toupper(text[i]))}};
+            const char *name = text[i] == '\n' ? "↵" : text[i] == '\b' ? "⌫" : text[i] == ' ' ? "␣" : nullptr;
+            if (name) std::snprintf(down.shows, sizeof down.shows, "%s", name);
+            events.push_back(down);
+            events.push_back({at + std::min(0.07, 0.45 / rate), UP, spot, {}});
         }
     }
 };
@@ -675,7 +706,11 @@ void nk_set_cats(NekoCore *c, int mask) {
 }
 void nk_set_rest_speed(NekoCore *c, double speed) { c->speed = speed; }
 
-void nk_key(NekoCore *c, int spot, int down) { c->key(spot, down != 0); }
+void nk_key(NekoCore *c, int spot, int down, const char *shows) { c->key(spot, down != 0, shows); }
+void nk_set_letters(NekoCore *c, int on) {
+    c->letters = on != 0;
+    if (!on) c->keycaps.all.clear();
+}
 void nk_release_keys(NekoCore *c) { c->releaseKeys(); }
 void nk_set_private(NekoCore *c, int on) { c->setPrivate(on != 0); }
 
@@ -801,12 +836,12 @@ NkScript *nk_script(const char *text) {
             s->type(from, rate, words);
         } else if (kind == "private") {
             f >> to;
-            s->events.push_back({from, NkScript::PRIVATE, 0});
-            s->events.push_back({to, NkScript::PUBLIC, 0});
+            s->events.push_back({from, NkScript::PRIVATE, 0, {}});
+            s->events.push_back({to, NkScript::PUBLIC, 0, {}});
         } else if (kind == "pet") {
             f >> words;
             for (int b = 0; b < NK_BREEDS; b++)
-                if (words == kBreed[b]) s->events.push_back({from, NkScript::PET, b});
+                if (words == kBreed[b]) s->events.push_back({from, NkScript::PET, b, {}});
         }
     }
     std::stable_sort(s->events.begin(), s->events.end(), [](auto &a, auto &b) { return a.at < b.at; });
@@ -817,8 +852,8 @@ void nk_script_play(NkScript *s, NekoCore *c, double t) {
     for (; s->next < s->events.size() && s->events[s->next].at <= t; s->next++) {
         const NkScript::Event &e = s->events[s->next];
         switch (e.kind) {
-        case NkScript::DOWN: c->key(e.what, true); break;
-        case NkScript::UP: c->key(e.what, false); break;
+        case NkScript::DOWN: c->key(e.what, true, e.shows); break;
+        case NkScript::UP: c->key(e.what, false, nullptr); break;
         case NkScript::PET: c->pet(e.what); break;
         case NkScript::PRIVATE: c->setPrivate(true); break;
         case NkScript::PUBLIC: c->setPrivate(false); break;

@@ -55,12 +55,24 @@ func sprites(of core: OpaquePointer) -> UnsafeBufferPointer<NkSprite> {
 }
 
 extension NkSprite {
-    var isCurve: Bool { image < 0 }
+    var isPicture: Bool { image >= 0 }
 
-    /// Draws a curve where one unit is a scene unit and y points down.
-    func drawCurve(in ctx: CGContext) {
+    /// Draws a curve or text where one unit is a scene unit and y points down.
+    func draw(in ctx: CGContext) {
         let rgb = [16, 8, 0].map { CGFloat(color >> $0 & 0xFF) / 255 }
         let paint = CGColor(srgbRed: rgb[0], green: rgb[1], blue: rgb[2], alpha: CGFloat(alpha))
+        if image == NK_TEXT {
+            let font = NSFont.systemFont(ofSize: CGFloat(width), weight: .heavy)
+            let words = NSAttributedString(string: String(cString: text), attributes: [.font: font, .foregroundColor: NSColor(cgColor: paint)!])
+            let line = CTLineCreateWithAttributedString(words)
+            ctx.saveGState()
+            ctx.concatenate(transform)
+            ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+            ctx.textPosition = CGPoint(x: -CTLineGetTypographicBounds(line, nil, nil, nil) / 2, y: font.capHeight / 2)
+            CTLineDraw(line, ctx)
+            ctx.restoreGState()
+            return
+        }
         var from = 0
         for part in 0..<Int(paths) {
             let end = Int(ends[part])

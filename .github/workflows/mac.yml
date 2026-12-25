@@ -26,6 +26,8 @@ jobs:
         run: ./tests/run.sh
       - name: Build
         run: ./build.sh
+      - name: What keys type on many layouts
+        run: swiftc -O mac/Letters.swift tests/mac/letters/main.swift -o build/letters && build/letters --switch
       - name: Asking for Input Monitoring
         run: swiftc -O tests/mac/drive.swift -o build/drive && ./tests/mac/permission.sh out
       - name: Type for real and film it

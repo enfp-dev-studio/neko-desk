@@ -23,7 +23,7 @@ for lang in ko en ja; do
     screencapture -x "$out/$lang-menu.png"
     osascript -e 'tell application "System Events" to key code 53'
     sleep 1
-    for item in 9:today 10:phone 13:about; do # places in the menu, separators included
+    for item in 10:today 11:phone 14:about; do # places in the menu, separators included
         menu "click menu item ${item%%:*} of menu 1 of menu bar item 1 of last menu bar"
         sleep 1.5
         screencapture -x "$out/$lang-${item##*:}.png"

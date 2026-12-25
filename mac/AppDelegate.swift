@@ -82,6 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(submenu(NK_T_SIZE, sizes))
         menu.addItem(.separator())
+        menu.addItem(item(NK_T_LETTERS, #selector(toggleLetters), on: Settings.letters))
         menu.addItem(item(NK_T_CLICK_THROUGH, #selector(toggleClickThrough), on: Settings.clickThrough))
         menu.addItem(item(NK_T_HIDE_FULLSCREEN, #selector(toggleHideFullscreen), on: Settings.hideFullscreen))
         menu.addItem(item(NK_T_SOUND, #selector(toggleSound), on: Settings.sound))
@@ -114,6 +115,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func setSize(_ sender: NSMenuItem) {
         Settings.size = sender.tag
+        stage.applySettings()
+    }
+    @objc private func toggleLetters() {
+        Settings.letters.toggle()
         stage.applySettings()
     }
     @objc private func toggleClickThrough() { Settings.clickThrough.toggle() }

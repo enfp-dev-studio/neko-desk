@@ -36,6 +36,10 @@ constexpr const char *kText[][NK_LANGUAGES] = {
     {"크게",
      "Large",
      "大きい"},
+    // LETTERS
+    {"친 글자 띄우기",
+     "Show What You Type",
+     "打った文字を浮かべる"},
     // CLICK_THROUGH
     {"마우스가 통과하게 하기",
      "Let the Mouse Pass Through",
@@ -121,9 +125,9 @@ constexpr const char *kText[][NK_LANGUAGES] = {
      "Version",
      "バージョン"},
     // ABOUT_PRIVACY
-    {"어떤 키를 눌렀는지, 마우스가 어디 있는지는 고양이가 따라 하는 그 순간에만 쓰고, 저장하거나 보내지 않아요. 남기는 건 오늘 키를 몇 번 눌렀는지뿐이에요. 비밀번호 칸이라고 앱이 알려 주면 눈을 감아요. 스스로 인터넷에 연결하지 않아요.",
-     "Which key you pressed and where the mouse is are used only at that moment, for the cats to follow. They are never saved or sent; only today's number of key presses is kept. When an app says a field is for a password, the cats close their eyes. The app never goes online by itself.",
-     "どのキーを押したか、マウスがどこにあるかは、ねこがまねをするその瞬間にだけ使い、保存も送信もしません。残すのは今日キーを押した回数だけです。アプリがパスワード欄だと知らせると、ねこは目を閉じます。自分からインターネットにつなぐこともありません。"},
+    {"친 글자는 잠깐 떠올랐다 사라지고, 마우스 자리는 고양이가 따라 하는 순간에만 써요. 둘 다 저장하거나 보내지 않아요. 남기는 건 오늘 키를 몇 번 눌렀는지뿐이에요. 비밀번호 칸이라고 앱이 알려 주면 눈을 감아요. 스스로 인터넷에 연결하지 않아요.",
+     "What you type floats up for a moment and is gone, and where the mouse is matters only while the cats follow it. Neither is ever saved or sent; only today's number of key presses is kept. When an app says a field is for a password, the cats close their eyes. The app never goes online by itself.",
+     "打った文字は少しのあいだ浮かんで消え、マウスの場所はねこがまねをする瞬間にだけ使います。どちらも保存も送信もしません。残すのは今日キーを押した回数だけです。アプリがパスワード欄だと知らせると、ねこは目を閉じます。自分からインターネットにつなぐこともありません。"},
     // ABOUT_ART
     {"그림은 AI 도구로 그렸어요. 그림과 앱 이름의 권리는 enfpdev에 있어요. 울음과 골골 소리는 Freesound의 CC0 녹음이에요.",
      "The pictures were drawn with AI tools. The artwork and app name belong to enfpdev. Meows and purrs are CC0 recordings from Freesound.",
@@ -153,9 +157,9 @@ constexpr const char *kText[][NK_LANGUAGES] = {
      "Let the cats see which key goes down",
      "ねこにキーの場所を見せてください"},
     // ASK_BODY
-    {"친 키와 같은 자리를 고양이가 눌러요. 그러려면 macOS의 ‘입력 모니터링’ 허락이 필요해요.\n\n• 누른 키는 그 순간에만 쓰고, 저장하거나 보내지 않아요\n• 비밀번호 칸에서는 눈을 감고 아무것도 누르지 않아요\n• 스스로 인터넷에 연결하지 않아요",
-     "The cats press the same spot you do. For that, macOS asks you to allow Input Monitoring.\n\n• A key is used only at that moment, never saved or sent\n• In password fields the cats close their eyes and press nothing\n• The app never goes online by itself",
-     "あなたが押したキーと同じ場所をねこが押します。そのためにmacOSの「入力監視」の許可が必要です。\n\n• 押したキーはその瞬間にだけ使い、保存も送信もしません\n• パスワード欄では目を閉じて、何も押しません\n• 自分からインターネットにつなぐことはありません"},
+    {"친 키와 같은 자리를 고양이가 눌러요. 그러려면 macOS의 ‘입력 모니터링’ 허락이 필요해요.\n\n• 친 글자는 잠깐 떠올랐다 사라지고, 저장하거나 보내지 않아요\n• 비밀번호 칸에서는 눈을 감고 아무것도 누르지 않아요\n• 스스로 인터넷에 연결하지 않아요",
+     "The cats press the same spot you do. For that, macOS asks you to allow Input Monitoring.\n\n• What you type floats up for a moment and is gone, never saved or sent\n• In password fields the cats close their eyes and press nothing\n• The app never goes online by itself",
+     "あなたが押したキーと同じ場所をねこが押します。そのためにmacOSの「入力監視」の許可が必要です。\n\n• 打った文字は少しのあいだ浮かんで消え、保存も送信もしません\n• パスワード欄では目を閉じて、何も押しません\n• 自分からインターネットにつなぐことはありません"},
     // ALLOW
     {"허용하기",
      "Allow…",

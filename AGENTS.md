@@ -17,7 +17,8 @@ Three cats sit behind a keyboard on the desktop and knead along with your typing
 - `"build/Neko Desk.app/Contents/MacOS/NekoDesk" --script tests/demo.txt --speed 20 --lang en -greeted YES` runs without a keyboard
 
 ## Rules
-- A key code becomes a place on the cats' keyboard the moment it arrives and is then forgotten. Never log, store, send or list what was typed. Only the number of presses per day is saved.
+- A key code becomes a place on the cats' keyboard, and the letter for one floating keycap, the moment it arrives and is then forgotten. The letter goes with its keycap, after a second or so, and at once when a password field takes the keyboard. Never log, store, send or list what was typed. Only the number of presses per day is saved.
+- Letters come from the keyboard layout in use. Asking for them must not disturb accents half typed in other apps.
 - Where the mouse is, its buttons and its wheel are used the same way: for the next frame only, never logged, stored or sent.
 - Listen to keys only through the system's official way, with permission: on macOS a listen-only event tap and Input Monitoring, on Windows Raw Input. The mouse comes from AppKit event monitors, which need no permission, and Raw Input. No hooks, no workarounds.
 - While a password field has the keyboard, the cats close their eyes and no key moves.

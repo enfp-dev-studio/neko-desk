@@ -1,7 +1,5 @@
 #include "App.h"
 
-#include <dwrite.h>
-
 #include <algorithm>
 #include <cmath>
 
@@ -12,6 +10,19 @@ Pictures::Pictures() {
     check(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.GetAddressOf()), L"Direct2D");
     check(d2d->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
                                                              D2D1_LINE_JOIN_ROUND), nullptr, 0, &round), L"Direct2D");
+    check(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown **>(write.GetAddressOf())),
+          L"DirectWrite");
+}
+
+/// One line of text. `room`: how wide it may get.
+ComPtr<IDWriteTextLayout> Pictures::line(const std::wstring &words, float size, DWRITE_FONT_WEIGHT weight, float room) {
+    static constexpr const wchar_t *locale[] = {L"ko-KR", L"en-US", L"ja-JP"};
+    ComPtr<IDWriteTextFormat> format;
+    ComPtr<IDWriteTextLayout> layout;
+    check(write->CreateTextFormat(L"Segoe UI", nullptr, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size,
+                                  locale[launch.language], &format), L"DirectWrite");
+    check(write->CreateTextLayout(words.c_str(), UINT32(words.size()), format.Get(), room, 400, &layout), L"DirectWrite");
+    return layout;
 }
 
 ComPtr<IWICBitmapSource> Pictures::load(const std::string &path) {
@@ -87,6 +98,19 @@ void Painter::connect() {
     }
 }
 
+static void drawText(ID2D1RenderTarget *target, const NkSprite &s) {
+    ComPtr<ID2D1SolidColorBrush> paint;
+    check(target->CreateSolidColorBrush(D2D1::ColorF(s.color, s.alpha), &paint), L"Direct2D");
+    ComPtr<IDWriteTextLayout> line = pictures->line(wide(s.text), s.width, DWRITE_FONT_WEIGHT_EXTRA_BOLD, 0);
+    line->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    line->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER); // around the middle, as there is no room
+    DWRITE_LINE_METRICS height;
+    UINT32 lines;
+    check(line->GetLineMetrics(&height, 1, &lines), L"DirectWrite");
+    constexpr float capitals = 0.7f; // of the size, in Segoe UI
+    target->DrawTextLayout({0, s.width * capitals / 2 - height.baseline}, line.Get(), paint.Get());
+}
+
 static void drawCurve(ID2D1RenderTarget *target, const NkSprite &s) {
     static_assert(sizeof(NkPoint) == sizeof(D2D1_POINT_2F), "points go straight to Direct2D");
     ComPtr<ID2D1PathGeometry> shape;
@@ -112,6 +136,11 @@ void drawSprites(ID2D1RenderTarget *target, NekoCore *core, const std::vector<Co
     const NkSprite *list;
     for (int i = 0, n = nk_sprites(core, &list); i < n; i++) {
         const NkSprite &s = list[i];
+        if (s.image == NK_TEXT) {
+            target->SetTransform(D2D1::Matrix3x2F(s.a, s.b, s.c, s.d, s.tx, s.ty) * *D2D1::Matrix3x2F::ReinterpretBaseType(&place));
+            drawText(target, s);
+            continue;
+        }
         if (s.image < 0) {
             target->SetTransform(place);
             drawCurve(target, s);
@@ -153,25 +182,14 @@ ComPtr<IWICBitmap> Pictures::card(int64_t count) {
     constexpr float side = 1080;
     ComPtr<IWICBitmap> page;
     ComPtr<ID2D1RenderTarget> ctx;
-    ComPtr<IDWriteFactory> write;
     ComPtr<ID2D1SolidColorBrush> ink, soft, white;
     check(wic->CreateBitmap(UINT(side), UINT(side), GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &page), L"WIC");
     check(d2d->CreateWicBitmapRenderTarget(page.Get(), D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
               D2D1::PixelFormat(DXGI_FORMAT_UNKNOWN, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96), &ctx), L"Direct2D");
-    check(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-                              reinterpret_cast<IUnknown **>(write.GetAddressOf())), L"DirectWrite");
     ctx->CreateSolidColorBrush(D2D1::ColorF(0.16f, 0.13f, 0.24f), &ink);
     ctx->CreateSolidColorBrush(D2D1::ColorF(0.16f, 0.13f, 0.24f, 0.75f), &soft);
     ctx->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::White), &white);
-    const wchar_t *locale[] = {L"ko-KR", L"en-US", L"ja-JP"};
-    auto line = [&](const std::wstring &words, float size, DWRITE_FONT_WEIGHT weight) {
-        ComPtr<IDWriteTextFormat> format;
-        ComPtr<IDWriteTextLayout> layout;
-        check(write->CreateTextFormat(L"Segoe UI", nullptr, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size,
-                                      locale[launch.language], &format), L"DirectWrite");
-        check(write->CreateTextLayout(words.c_str(), UINT32(words.size()), format.Get(), side, 400, &layout), L"DirectWrite");
-        return layout;
-    };
+    auto line = [&](const std::wstring &words, float size, DWRITE_FONT_WEIGHT weight) { return this->line(words, size, weight, side); };
 
     ctx->BeginDraw();
     ctx->Clear(D2D1::ColorF(0.847f, 0.816f, 0.945f));

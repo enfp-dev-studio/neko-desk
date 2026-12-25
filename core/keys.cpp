@@ -64,6 +64,32 @@ constexpr Entry kWindowsE0[] = {
     {0x52, AT_PAW_R}, {0x47, AT_PAW_R}, {0x4F, AT_PAW_R}, {0x49, AT_PAW_R}, {0x51, AT_PAW_R}, {0x48, AT_PAW_R}, {0x4B, AT_PAW_R}, {0x4D, AT_PAW_R}, {0x50, AT_PAW_R},
 };
 
+// What to show for the keys that type no letter. Whatever types one is left to the layout in use, which the apps look up.
+struct Name { short code; const char *name; };
+constexpr Name kMacNames[] = {
+    {0x24, "↵"}, {0x4C, "↵"}, {0x30, "⇥"}, {0x31, "␣"}, {0x33, "⌫"}, {0x75, "⌦"}, {0x35, "ESC"}, {0x39, "⇪"}, {0x38, "⇧"}, {0x3C, "⇧"}, {0x3B, "⌃"}, {0x3E, "⌃"},
+    {0x3A, "⌥"}, {0x3D, "⌥"}, {0x37, "⌘"}, {0x36, "⌘"}, {0x3F, "Fn"}, {0x7B, "←"}, {0x7C, "→"}, {0x7D, "↓"}, {0x7E, "↑"}, {0x73, "↖"}, {0x77, "↘"}, {0x74, "⇞"}, {0x79, "⇟"},
+    {0x72, "INS"}, {0x6E, "☰"}, {0x47, "CLR"},
+    {0x7A, "F1"}, {0x78, "F2"}, {0x63, "F3"}, {0x76, "F4"}, {0x60, "F5"}, {0x61, "F6"}, {0x62, "F7"}, {0x64, "F8"}, {0x65, "F9"}, {0x6D, "F10"}, {0x67, "F11"}, {0x6F, "F12"},
+    {0x69, "F13"}, {0x6B, "F14"}, {0x71, "F15"}, {0x6A, "F16"}, {0x40, "F17"}, {0x4F, "F18"}, {0x50, "F19"}, {0x5A, "F20"},
+};
+// Without and with the E0 prefix, which is added as 0x100. The keypad is here because its codes alone do not tell digits from arrows.
+constexpr Name kWindowsNames[] = {
+    {0x1C, "↵"}, {0x11C, "↵"}, {0x0F, "TAB"}, {0x39, "␣"}, {0x0E, "BK"}, {0x153, "DEL"}, {0x01, "ESC"}, {0x3A, "CAP"}, {0x2A, "⇧"}, {0x36, "⇧"}, {0x1D, "CTL"}, {0x11D, "CTL"},
+    {0x38, "ALT"}, {0x138, "ALT"}, {0x15B, "WIN"}, {0x15C, "WIN"}, {0x15D, "☰"}, {0x14B, "←"}, {0x14D, "→"}, {0x150, "↓"}, {0x148, "↑"}, {0x147, "↖"}, {0x14F, "↘"},
+    {0x149, "⇞"}, {0x151, "⇟"}, {0x152, "INS"}, {0x137, "PRT"}, {0x146, "BRK"}, {0x46, "SCR"}, {0x45, "NUM"}, {0x72, "한/영"}, {0x71, "한자"},
+    {0x70, "かな"}, {0x79, "変換"}, {0x7B, "無変換"},
+    {0x47, "7"}, {0x48, "8"}, {0x49, "9"}, {0x4A, "-"}, {0x4B, "4"}, {0x4C, "5"}, {0x4D, "6"}, {0x4E, "+"}, {0x4F, "1"}, {0x50, "2"}, {0x51, "3"}, {0x52, "0"}, {0x53, "."},
+    {0x37, "*"}, {0x135, "/"}, {0x59, "="},
+    {0x3B, "F1"}, {0x3C, "F2"}, {0x3D, "F3"}, {0x3E, "F4"}, {0x3F, "F5"}, {0x40, "F6"}, {0x41, "F7"}, {0x42, "F8"}, {0x43, "F9"}, {0x44, "F10"}, {0x57, "F11"}, {0x58, "F12"},
+    {0x64, "F13"}, {0x65, "F14"}, {0x66, "F15"}, {0x67, "F16"}, {0x68, "F17"}, {0x69, "F18"}, {0x6A, "F19"}, {0x6B, "F20"}, {0x6C, "F21"}, {0x6D, "F22"}, {0x6E, "F23"}, {0x76, "F24"},
+};
+template <size_t N> const char *nameOf(const Name (&table)[N], int code) {
+    for (const Name &n : table)
+        if (n.code == code) return n.name;
+    return nullptr;
+}
+
 template <size_t N> Spot find(const Entry (&table)[N], int code) {
     for (const Entry &e : table)
         if (e.code == code) return e.spot;
@@ -92,3 +118,10 @@ extern "C" int nk_spot_for_mac(int keycode, int keyboard) {
     return find(kMac, keycode);
 }
 extern "C" int nk_spot_for_windows(int scancode, int e0) { return e0 ? find(kWindowsE0, scancode) : find(kWindows, scancode); }
+
+extern "C" const char *nk_key_name_for_mac(int keycode, int keyboard) {
+    if (keycode == 0x66) return keyboard == NK_JIS ? "英数" : "한자";
+    if (keycode == 0x68) return keyboard == NK_JIS ? "かな" : "한/영";
+    return nameOf(kMacNames, keycode);
+}
+extern "C" const char *nk_key_name_for_windows(int scancode, int e0) { return nameOf(kWindowsNames, scancode | (e0 ? 0x100 : 0)); }

@@ -21,7 +21,7 @@ final class CatsWindow: NSPanel {
 }
 
 /// Shows the core's sprite list: one layer per picture, so a frame only changes a few transforms, and one for each run of
-/// curves between pictures, drawn afresh.
+/// curves and text between pictures, drawn afresh.
 final class SceneView: NSView {
     var onMouseDown: ((NSEvent) -> Void)?
     var onMouseDragged: ((NSEvent) -> Void)?
@@ -30,7 +30,7 @@ final class SceneView: NSView {
 
     private let root = CALayer()
     private var layers: [CALayer] = []
-    private var shown: [NkSprite?] = [] // per layer; nil for curves
+    private var shown: [NkSprite?] = [] // per layer; nil for one that is drawn
     private var pixels: CGFloat = 1     // of the screen, per scene unit
 
     override init(frame: NSRect) {
@@ -75,8 +75,8 @@ final class SceneView: NSView {
             }
             let first = next
             next += 1
-            if list[first].isCurve {
-                while next < list.count, list[next].isCurve { next += 1 }
+            if !list[first].isPicture {
+                while next < list.count, !list[next].isPicture { next += 1 }
                 draw(list[first..<next], in: layers[used])
                 shown[used] = nil
             } else {
@@ -107,7 +107,7 @@ final class SceneView: NSView {
 
     private func draw(_ curves: Slice<UnsafeBufferPointer<NkSprite>>, in layer: CALayer) {
         var box = CGRect.null
-        for curve in curves where curve.paths > 0 {
+        for curve in curves where curve.paths > 0 { // text lies on a curve
             var low = curve.points[0], high = low
             for i in 1..<max(1, Int(curve.ends[Int(curve.paths) - 1])) {
                 let p = curve.points[i]
@@ -127,7 +127,7 @@ final class SceneView: NSView {
                             space: CGColorSpace(name: CGColorSpace.sRGB)!,
                             bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
         ctx.concatenate(CGAffineTransform(a: pixels, b: 0, c: 0, d: -pixels, tx: -area.minX, ty: height - area.minY))
-        for curve in curves { curve.drawCurve(in: ctx) }
+        for curve in curves { curve.draw(in: ctx) }
         layer.setAffineTransform(CGAffineTransform(translationX: area.minX / pixels, y: area.minY / pixels))
         layer.bounds = CGRect(x: 0, y: 0, width: area.width / pixels, height: area.height / pixels)
         layer.contentsRect = CGRect(x: 0, y: 0, width: 1, height: 1)

@@ -40,7 +40,7 @@ double seconds() {
 
 namespace {
 Cats cats;
-enum Item { CAT = 1, SIZE_ = 10, CLICK_THROUGH = 20, HIDE_FULLSCREEN, SOUND, OPEN_AT_LOGIN, TODAY, PHONE, UPDATES, ABOUT, QUIT };
+enum Item { CAT = 1, SIZE_ = 10, LETTERS = 20, CLICK_THROUGH, HIDE_FULLSCREEN, SOUND, OPEN_AT_LOGIN, TODAY, PHONE, UPDATES, ABOUT, QUIT };
 
 void add(HMENU menu, int id, int name, bool on = false, bool enabled = true) {
     AppendMenuW(menu, MF_STRING | (on ? MF_CHECKED : 0u) | (enabled ? 0u : MF_GRAYED), UINT_PTR(id), text(name).c_str());
@@ -62,6 +62,7 @@ void showMenu(POINT at) {
     AppendMenuW(menu, MF_POPUP, UINT_PTR(breeds), text(NK_T_CATS).c_str());
     AppendMenuW(menu, MF_POPUP, UINT_PTR(sizes), text(NK_T_SIZE).c_str());
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    add(menu, LETTERS, NK_T_LETTERS, settings::get(L"letters", 1));
     add(menu, CLICK_THROUGH, NK_T_CLICK_THROUGH, settings::get(L"clickThrough", 0));
     add(menu, HIDE_FULLSCREEN, NK_T_HIDE_FULLSCREEN, settings::get(L"hideFullscreen", 1));
     add(menu, SOUND, NK_T_SOUND, settings::get(L"sound", 0));
@@ -88,6 +89,7 @@ void showMenu(POINT at) {
         cats.applySettings();
     }
     switch (picked) {
+    case LETTERS: toggle(L"letters", 1); break;
     case CLICK_THROUGH: toggle(L"clickThrough", 0); break;
     case HIDE_FULLSCREEN: toggle(L"hideFullscreen", 1); break;
     case SOUND: toggle(L"sound", 0); break;

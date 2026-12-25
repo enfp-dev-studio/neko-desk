@@ -3,15 +3,15 @@ import Carbon.HIToolbox
 
 /// Tells where on the keyboard keys go down and up.
 /// It listens through the system's listen-only event tap, and only once Input Monitoring is allowed for this app.
-/// A key code is turned into a spot on the cats' keyboard on arrival and goes no further than `listen`.
+/// A key code is turned into a spot on the cats' keyboard and what the key shows on arrival, and goes no further than `listen`.
 final class Keys {
-    private let onKey: (_ spot: Int32, _ down: Bool) -> Void
+    private let onKey: (_ spot: Int32, _ down: Bool, _ shows: String?) -> Void
     private let onLost: () -> Void
     private var tap: CFMachPort?
     private var modifiers: Set<Int> = [] // the ones that are down; the system only says that something about them changed
 
     /// `onLost`: some releases may have been missed.
-    init(onKey: @escaping (Int32, Bool) -> Void, onLost: @escaping () -> Void) {
+    init(onKey: @escaping (Int32, Bool, String?) -> Void, onLost: @escaping () -> Void) {
         self.onKey = onKey
         self.onLost = onLost
         Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [unowned self] _ in start() } // allowed later, or stopped by the system
@@ -51,12 +51,17 @@ final class Keys {
         }
         guard event.getIntegerValueField(.keyboardEventAutorepeat) == 0, !Keys.isPrivate else { return }
         let code = Int(event.getIntegerValueField(.keyboardEventKeycode))
-        let spot = nk_spot_for_mac(Int32(code), Keys.shape(ofKeyboard: event.getIntegerValueField(.keyboardEventKeyboardType)))
-        guard type == .flagsChanged else { return onKey(spot, type == .keyDown) }
+        let keyboard = event.getIntegerValueField(.keyboardEventKeyboardType), shape = Keys.shape(ofKeyboard: keyboard)
+        let spot = nk_spot_for_mac(Int32(code), shape)
+        let name = nk_key_name_for_mac(Int32(code), shape).map { String(cString: $0) }
+        guard type == .flagsChanged else {
+            guard type == .keyDown, Settings.letters else { return onKey(spot, type == .keyDown, nil) }
+            return onKey(spot, true, name ?? Letters.typed(by: code, shift: event.flags.contains(.maskShift), keyboard: keyboard))
+        }
 
         if code == kVK_CapsLock { // changes once per press
-            onKey(spot, true)
-            return onKey(spot, false)
+            onKey(spot, true, name)
+            return onKey(spot, false, nil)
         }
         let masks: [Int: CGEventFlags] = [
             kVK_Shift: .maskShift, kVK_RightShift: .maskShift, kVK_Control: .maskControl, kVK_RightControl: .maskControl,
@@ -65,9 +70,9 @@ final class Keys {
         ]
         guard let mask = masks[code] else { return }
         if event.flags.contains(mask), modifiers.insert(code).inserted {
-            onKey(spot, true)
+            onKey(spot, true, name)
         } else if modifiers.remove(code) != nil {
-            onKey(spot, false)
+            onKey(spot, false, nil)
         }
     }
 

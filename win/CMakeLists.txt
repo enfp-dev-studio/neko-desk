@@ -22,13 +22,17 @@ endforeach()
 string(REPLACE "." "," VERSION_COMMAS "${PROJECT_VERSION}")
 configure_file(app.rc.in app.rc @ONLY)
 
-add_executable(NekoDesk WIN32 main.cpp Cats.cpp Panels.cpp Password.cpp Pictures.cpp Settings.cpp Sounds.cpp
-    ../core/neko.cpp ../core/keys.cpp ../core/neko_text.cpp ../core/shapes.cpp "${MOTION}" "${CMAKE_CURRENT_BINARY_DIR}/app.rc")
+add_executable(NekoDesk WIN32 main.cpp Cats.cpp Letters.cpp Panels.cpp Password.cpp Pictures.cpp Settings.cpp Sounds.cpp
+    ../core/neko.cpp ../core/keys.cpp ../core/keycaps.cpp ../core/neko_text.cpp ../core/shapes.cpp "${MOTION}" "${CMAKE_CURRENT_BINARY_DIR}/app.rc")
 set_target_properties(NekoDesk PROPERTIES OUTPUT_NAME "Neko Desk")
 target_include_directories(NekoDesk PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_definitions(NekoDesk PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00 NK_VERSION=L"${PROJECT_VERSION}")
-target_link_libraries(NekoDesk PRIVATE d2d1 dwrite dwmapi shcore windowscodecs xaudio2 uiautomationcore ole32 oleaut32 shell32 user32 gdi32 advapi32)
+target_link_libraries(NekoDesk PRIVATE d2d1 dwrite dwmapi shcore windowscodecs xaudio2 uiautomationcore ole32 oleaut32 shell32 imm32 user32 gdi32 advapi32)
+add_executable(letters EXCLUDE_FROM_ALL ../tests/win/letters.cpp Letters.cpp) # a check, not part of the app
+target_compile_definitions(letters PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00)
+target_link_libraries(letters PRIVATE user32 imm32)
 if(MSVC)
+    target_compile_options(letters PRIVATE /W4 /utf-8 /permissive-)
     target_compile_options(NekoDesk PRIVATE /W4 /utf-8 /permissive-)
     target_link_options(NekoDesk PRIVATE /MANIFEST:NO) # ours is among the resources
 endif()

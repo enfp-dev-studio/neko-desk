@@ -30,8 +30,8 @@ struct Desk {
     int press(double dt, char key = 0) { // any key, a different one each time, unless one is asked for
         static const char any[] = "neko desk ";
         int spot = spotForCharacter(key ? key : any[typed++ % 10]);
-        nk_key(core, spot, 1);
-        nk_key(core, spot, 0);
+        nk_key(core, spot, 1, nullptr);
+        nk_key(core, spot, 0, nullptr);
         return step(dt);
     }
     size_t typed = 0;
@@ -40,14 +40,22 @@ struct Desk {
     std::set<std::string> pictures() {
         const NkSprite *s;
         std::set<std::string> names;
-        for (int i = 0, n = nk_sprites(core, &s); i < n; i++) names.insert(nk_image_path(s[i].image));
+        for (int i = 0, n = nk_sprites(core, &s); i < n; i++)
+            if (s[i].image >= 0) names.insert(nk_image_path(s[i].image));
         return names;
     }
     float top(const char *path) { // where the picture's top edge is
         const NkSprite *s;
         for (int i = 0, n = nk_sprites(core, &s); i < n; i++)
-            if (!std::strcmp(nk_image_path(s[i].image), path)) return s[i].ty;
+            if (s[i].image >= 0 && !std::strcmp(nk_image_path(s[i].image), path)) return s[i].ty;
         return -1;
+    }
+    std::string letters() { // floating at the moment, oldest first
+        const NkSprite *s;
+        std::string all;
+        for (int i = 0, n = nk_sprites(core, &s); i < n; i++)
+            if (s[i].image == NK_TEXT) all += s[i].text;
+        return all;
     }
     bool shows(const char *path) { return pictures().count(path) > 0; }
 };
@@ -56,17 +64,17 @@ static void countsEveryPress() {
     Desk d;
     for (int i = 0; i < 100; i++) d.press(0.05);
     CHECK(d.count() == 100);
-    nk_key(d.core, AT_Q, 1); // two keys within one tick
-    nk_key(d.core, AT_P, 1);
+    nk_key(d.core, AT_Q, 1, nullptr); // two keys within one tick
+    nk_key(d.core, AT_P, 1, nullptr);
     d.step(0.02);
     CHECK(d.count() == 102);
-    nk_key(d.core, NK_SPOT_NONE, 1); // a volume key
+    nk_key(d.core, NK_SPOT_NONE, 1, nullptr); // a volume key
     d.step(0.02);
     CHECK(d.count() == 102);
 }
 static void someoneHoldingAKeyIsThere() {
     Desk d;
-    nk_key(d.core, AT_W, 1);
+    nk_key(d.core, AT_W, 1, nullptr);
     d.rest(500);
     CHECK(d.count() == 1 && !d.shows("cats/ragdoll/sleep.png"));
     nk_release_keys(d.core);
@@ -236,7 +244,7 @@ static void handsRestSeparately() {
 }
 static void passwordsMoveNothing() {
     Desk d;
-    nk_key(d.core, AT_A, 1);
+    nk_key(d.core, AT_A, 1, nullptr);
     nk_set_private(d.core, 1);
     float still = d.top("keyboard/cap_russian.png");
     for (int i = 0; i < 60; i++) {
@@ -249,6 +257,35 @@ static void passwordsMoveNothing() {
     nk_set_private(d.core, 0);
     d.press(0.02, 'a');
     CHECK(d.count() == 1);
+}
+static void lettersFloatUpAndAreGone() {
+    Desk d;
+    auto type = [&](int spot, const char *shows) { nk_key(d.core, spot, 1, shows), nk_key(d.core, spot, 0, nullptr), d.step(1 / 60.); };
+    type(AT_G, "ㅎ");
+    type(AT_K, "ㅏ");
+    type(AT_SHIFT, nullptr); // nothing to show
+    CHECK(d.letters() == "ㅎㅏ");
+    float from = 0, to = 0;
+    const NkSprite *s;
+    auto height = [&] { int n = nk_sprites(d.core, &s); return s[n - 1].ty; };
+    from = height();
+    for (int i = 0; i < 18; i++) CHECK(d.step(1 / 60.) == NK_LIVELY);
+    to = height();
+    CHECK(to < from - 10);
+    for (int i = 0; i < 80; i++) d.step(1 / 60.);
+    CHECK(d.letters().empty());
+    for (int i = 0; i < 40; i++) type(AT_A, "A");
+    CHECK(d.letters().size() == 16); // never more than that at a time
+    nk_set_private(d.core, 1);       // gone at once, and nothing new
+    type(AT_A, "A");
+    CHECK(d.letters().empty());
+    nk_set_private(d.core, 0);
+    nk_set_letters(d.core, 0);
+    type(AT_A, "A");
+    CHECK(d.letters().empty() && d.count() == 44);
+    nk_set_letters(d.core, 1);
+    type(AT_A, "a name far too long for a keycap");
+    CHECK(d.letters() == "a name far too ");
 }
 static void everyKeyHasItsPlace() {
     // Codes from HIToolbox/Events.h and the Windows scan code table, checked against what is printed on the keys.
@@ -274,6 +311,13 @@ static void everyKeyHasItsPlace() {
     CHECK(nk_spot_for_windows(0x56, 0) == AT_Z && nk_spot_for_windows(0x7D, 0) == AT_P && nk_spot_for_windows(0x73, 0) == AT_DOT);
     CHECK(nk_spot_for_windows(0x72, 0) == AT_PAW_R && nk_spot_for_windows(0x38, 1) == AT_PAW_R); // hangul, on its own or as right alt
     CHECK(nk_spot_for_windows(0x1C, 1) == AT_ENTER && nk_spot_for_windows(0x53, 1) == AT_BACK);
+    // Keys that type nothing have a name to show, all others leave it to the layout.
+    for (auto &k : keys) {
+        bool letter = k.key > ' ';
+        CHECK((nk_key_name_for_mac(k.mac, NK_ANSI) == nullptr) == letter && (nk_key_name_for_windows(k.windows, 0) == nullptr) == letter);
+    }
+    CHECK(!std::strcmp(nk_key_name_for_mac(0x66, NK_JIS), "英数") && !std::strcmp(nk_key_name_for_mac(0x66, NK_ANSI), "한자"));
+    CHECK(!std::strcmp(nk_key_name_for_windows(0x4B, 0), "4") && !std::strcmp(nk_key_name_for_windows(0x4B, 1), "←"));
     CHECK(nk_spot_for_mac(0x48, NK_ANSI) == NO_SPOT && nk_spot_for_windows(0x30, 1) == NO_SPOT); // volume up
     for (int keypad : {0x52, 0x53, 0x54, 0x55, 0x56, 0x57, 0x58, 0x59, 0x5B, 0x5C}) CHECK(nk_spot_for_mac(keypad, NK_ANSI) != NO_SPOT);
     CHECK(kPlaces[AT_BACK].column + kPlaces[AT_BACK].width == kColumns && kPlaces[AT_ENTER].column + kPlaces[AT_ENTER].width == kColumns);
@@ -344,6 +388,7 @@ int main() {
     eachCatLooksAfterItsShare();
     handsRestSeparately();
     passwordsMoveNothing();
+    lettersFloatUpAndAreGone();
     everyKeyHasItsPlace();
     movesAtOnceAndStopsSoon();
     staysDownWhenOneCatIsPressedQuickly();

@@ -4,7 +4,7 @@ enum Settings {
     private static let store = UserDefaults.standard
 
     static func registerDefaults() {
-        store.register(defaults: ["cats": 7, "size": 1, "hideFullscreen": true])
+        store.register(defaults: ["cats": 7, "size": 1, "hideFullscreen": true, "letters": true])
     }
     static var cats: Int { // one bit per breed
         get { max(1, store.integer(forKey: "cats") & 7) }
@@ -21,6 +21,10 @@ enum Settings {
     static var hideFullscreen: Bool {
         get { store.bool(forKey: "hideFullscreen") }
         set { store.set(newValue, forKey: "hideFullscreen") }
+    }
+    static var letters: Bool {
+        get { store.bool(forKey: "letters") }
+        set { store.set(newValue, forKey: "letters") }
     }
     static var sound: Bool {
         get { store.bool(forKey: "sound") }

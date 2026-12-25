@@ -44,10 +44,10 @@ enum Card {
         ctx.translateBy(x: CGFloat(side) / 2 - (content.x + content.w / 2) * k, y: 270 - (nk_scene_height() - content.y - content.h) * k)
         ctx.scaleBy(x: k, y: k)
         for sprite in sprites(of: core) {
-            if sprite.isCurve {
+            if !sprite.isPicture {
                 ctx.saveGState()
                 ctx.concatenate(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: nk_scene_height()))
-                sprite.drawCurve(in: ctx)
+                sprite.draw(in: ctx)
                 ctx.restoreGState()
                 continue
             }

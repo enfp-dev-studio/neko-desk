@@ -6,6 +6,7 @@
 #include <windows.h>
 
 #include <d2d1.h>
+#include <dwrite.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 
@@ -54,8 +55,10 @@ struct Pictures {
     ComPtr<IWICImagingFactory> wic;
     ComPtr<ID2D1Factory> d2d;
     ComPtr<ID2D1StrokeStyle> round; // line ends and joins
+    ComPtr<IDWriteFactory> write;
 
     Pictures();
+    ComPtr<IDWriteTextLayout> line(const std::wstring &words, float size, DWRITE_FONT_WEIGHT weight, float room);
     void describe(NekoCore *core);
     ComPtr<IWICBitmapSource> load(const std::string &path);
     ComPtr<IWICBitmap> card(int64_t count); // the square picture of today's kneads
@@ -82,6 +85,10 @@ private:
 };
 void drawSprites(ID2D1RenderTarget *target, NekoCore *core, const std::vector<ComPtr<ID2D1Bitmap>> &bitmaps, float bitmapScale,
                  const D2D1_MATRIX_3X2_F &place);
+
+// ── Letters.cpp ── what a key types in the window in front, in UTF-8; empty when that is nothing to see
+std::string typedBy(int scan, int e0, bool shift);
+std::string typedBy(int scan, int e0, bool shift, HKL layout, bool korean);
 
 // ── Sounds.cpp ──
 void updateSounds(NekoCore *core, bool audible);

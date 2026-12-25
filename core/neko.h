@@ -16,21 +16,23 @@ enum { NK_STILL, NK_SLOW, NK_LIVELY };           // how often the scene needs re
 typedef struct { double x, y, w, h; } NkRect;
 
 typedef struct { float x, y; } NkPoint;
-enum { NK_FILL = -1, NK_LINE = -2 };
+enum { NK_FILL = -1, NK_LINE = -2, NK_TEXT = -3 };
 
 // One thing to draw, over everything before it.
 // A picture: its top `rows` pixel rows through the matrix [a c tx; b d ty] (picture px -> scene px).
 // NK_FILL or NK_LINE in place of a picture: a curve given as points in scene units, close enough together to join with
 // straight pieces. It has `paths` parts, part i ending before points[ends[i]]. A fill closes every part and leaves holes
 // where they overlap (even-odd); a line has round ends and joins.
+// NK_TEXT: a word or two in the system's bold letters, the middle of its capitals at (tx, ty) and turned and sized by the matrix.
 typedef struct {
     int image;
     float rows, a, b, c, d, tx, ty, alpha;
     const NkPoint *points;
     const int *ends;
     int paths;
-    float width;    // of a line
+    float width;    // of a line; of text, its size
     uint32_t color; // 0xRRGGBB
+    const char *text; // UTF-8
 } NkSprite;
 
 NekoCore *nk_create(uint32_t seed);
@@ -55,7 +57,11 @@ enum { NK_SPOT_NONE = -1, NK_SPOTS = 35 };
 enum { NK_ANSI, NK_ISO, NK_JIS };                    // how the real keyboard is built
 int nk_spot_for_mac(int keycode, int keyboard);      // virtual key code; NK_SPOT_NONE for volume keys and the like
 int nk_spot_for_windows(int scancode, int e0);       // set 1 scan code, with or without the E0 prefix
-void nk_key(NekoCore *, int spot, int down);         // leave out the repeats of a held key
+const char *nk_key_name_for_mac(int keycode, int keyboard); // what to show for a key that types no letter, or NULL
+const char *nk_key_name_for_windows(int scancode, int e0);
+// Leave out the repeats of a held key. `shows` floats up on a keycap and is dropped with it; NULL shows nothing.
+void nk_key(NekoCore *, int spot, int down, const char *shows);
+void nk_set_letters(NekoCore *, int on);             // whether they do; they do to begin with
 void nk_release_keys(NekoCore *);                    // after losing track of which keys are down
 void nk_set_private(NekoCore *, int on);             // a password is being typed: eyes shut, no key moves
 
@@ -105,7 +111,7 @@ void nk_script_play(NkScript *, NekoCore *, double t); // everything up to t
 enum { NK_KO, NK_EN, NK_JA, NK_LANGUAGES };
 enum {
     NK_T_CHEESE, NK_T_RUSSIAN, NK_T_RAGDOLL, NK_T_CATS, NK_T_SIZE, NK_T_SMALL, NK_T_NORMAL, NK_T_LARGE,
-    NK_T_CLICK_THROUGH, NK_T_HIDE_FULLSCREEN, NK_T_SOUND, NK_T_OPEN_AT_LOGIN, NK_T_TODAY, NK_T_PHONE,
+    NK_T_LETTERS, NK_T_CLICK_THROUGH, NK_T_HIDE_FULLSCREEN, NK_T_SOUND, NK_T_OPEN_AT_LOGIN, NK_T_TODAY, NK_T_PHONE,
     NK_T_UPDATES, NK_T_ABOUT, NK_T_QUIT, NK_T_CARD_TITLE, NK_T_CARD_UNIT, NK_T_CARD_FOOT, NK_T_CARD_QR,
     NK_T_SAVE, NK_T_COPY, NK_T_COPIED, NK_T_PHONE_TITLE, NK_T_PHONE_BODY, NK_T_PHONE_OPEN, NK_T_ABOUT_TAGLINE,
     NK_T_VERSION, NK_T_ABOUT_PRIVACY, NK_T_ABOUT_ART, NK_T_ABOUT_SOURCE, NK_T_HELLO_TITLE, NK_T_HELLO_BODY,

@@ -37,6 +37,7 @@ final class Stage {
         nk_load_today(core, Settings.today.day, Settings.today.count)
         nk_set_rest_speed(core, Options.speed)
         nk_set_cats(core, Int32(Settings.cats))
+        nk_set_letters(core, Settings.letters ? 1 : 0)
 
         window.scene.onMouseDown = { [unowned self] in // where it was pressed, even if the mouse has moved on since
             press = (window.convertPoint(toScreen: $0.locationInWindow), place, false)
@@ -75,8 +76,8 @@ final class Stage {
         fullscreen.enabled = Settings.hideFullscreen
         schedule()
         guard script == nil else { return }
-        keys = Keys(onKey: { [unowned self] spot, down in
-            nk_key(core, spot, down ? 1 : 0)
+        keys = Keys(onKey: { [unowned self] spot, down, shows in
+            nk_key(core, spot, down ? 1 : 0, shows)
             if down, !lively, !hiddenForFullscreen { tick() }
         }, onLost: { [unowned self] in nk_release_keys(core) })
         mouse = Mouse(core: core, onClick: { [unowned self] in
@@ -89,6 +90,7 @@ final class Stage {
 
     func applySettings() {
         nk_set_cats(core, Int32(Settings.cats))
+        nk_set_letters(core, Settings.letters ? 1 : 0)
         fullscreen.enabled = Settings.hideFullscreen
         tick()
         layOut()

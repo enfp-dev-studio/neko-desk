@@ -31,6 +31,7 @@ void Cats::start() {
     nk_load_today(core, settings::get(L"day", 0), settings::get(L"dayCount", 0));
     nk_set_rest_speed(core, launch.speed);
     nk_set_cats(core, settings::cats());
+    nk_set_letters(core, settings::get(L"letters", 1));
 
     WNDCLASSW type{};
     type.lpfnWndProc = proc;
@@ -67,6 +68,7 @@ void Cats::start() {
 
 void Cats::applySettings() {
     nk_set_cats(core, settings::cats());
+    nk_set_letters(core, settings::get(L"letters", 1));
     LONG_PTR style = GetWindowLongPtrW(window, GWL_EXSTYLE);
     SetWindowLongPtrW(window, GWL_EXSTYLE, settings::get(L"clickThrough", 0) ? style | WS_EX_TRANSPARENT : style & ~LONG_PTR(WS_EX_TRANSPARENT));
     nextCheck = 0;
@@ -167,7 +169,10 @@ void Cats::key(const RAWKEYBOARD &k) {
     bool isDown = !(k.Flags & RI_KEY_BREAK);
     if (down[which] == isDown) return;
     down[which] = isDown;
-    nk_key(core, nk_spot_for_windows(scan, e0), isDown);
+    const char *name = nk_key_name_for_windows(scan, e0);
+    std::string shows;
+    if (isDown && settings::get(L"letters", 1)) shows = name ? name : typedBy(scan, e0, down[0x2A] || down[0x36]);
+    nk_key(core, nk_spot_for_windows(scan, e0), isDown, shows.empty() ? nullptr : shows.c_str());
     if (isDown && wait) tick();
 }
 

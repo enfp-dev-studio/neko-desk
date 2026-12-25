@@ -251,7 +251,7 @@ foreach ($lang in 'ko', 'en', 'ja') {
     $r = CatsAt; $catX = $r.Left + [int]($w * 0.216); $catY = $r.Top + [int]($h * 0.66)
     Click $catX $catY -Right
     Shot "$lang-menu"
-    foreach ($item in @(8, 'today'), @(9, 'phone'), @(12, 'about')) { # places in the menu, separators included
+    foreach ($item in @(9, 'today'), @(10, 'phone'), @(13, 'about')) { # places in the menu, separators included
         Pick $item[0]
         Wait 1.5
         Shot "$lang-$($item[1])"
