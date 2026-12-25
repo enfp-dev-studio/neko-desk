@@ -98,7 +98,7 @@ void Cats::layOut() {
     }
     corner = {place.x - std::lround((c.x + c.w / 2) * scale), place.y - std::lround((c.y + c.h) * scale)};
     painter.resize(int(std::ceil(nk_scene_width() * scale)), int(std::ceil(nk_scene_height() * scale)), scale);
-    if (!hidden) painter.draw(core, window, corner);
+    painter.draw(core, window, corner);
 }
 
 POINT Cats::keepOnScreen(POINT p) const {
@@ -121,6 +121,7 @@ bool Cats::covered() const {
     if (!front || front == window || !GetWindowRect(front, &r)) return false;
     GetClassNameW(front, name, 32);
     if (!wcscmp(name, L"Progman") || !wcscmp(name, L"WorkerW")) return false; // the desktop itself
+    if (IsZoomed(front) && GetWindowLongPtrW(front, GWL_STYLE) & WS_THICKFRAME) return false; // only large, with the taskbar out of its way
     RECT screen = monitorAt(place, MONITOR_DEFAULTTONEAREST).rcMonitor;
     return r.left <= screen.left && r.top <= screen.top && r.right >= screen.right && r.bottom >= screen.bottom;
 }
@@ -167,13 +168,25 @@ void Cats::key(const RAWKEYBOARD &k) {
     }
     size_t which = size_t(scan | e0 << 7);
     bool isDown = !(k.Flags & RI_KEY_BREAK);
-    if (down[which] == isDown) return;
-    down[which] = isDown;
+    bool wasDown = down[which].on;
+    down[which] = {isDown, k.VKey, seconds()};
+    if (isDown == wasDown) return;
     const char *name = nk_key_name_for_windows(scan, e0);
     std::string shows;
-    if (isDown && settings::get(L"letters", 1)) shows = name ? name : typedBy(scan, e0, down[0x2A] || down[0x36]);
+    if (isDown && settings::get(L"letters", 1)) shows = name ? name : typedBy(scan, e0, down[0x2A].on || down[0x36].on);
     nk_key(core, nk_key_for_windows(scan, e0), isDown, shows.empty() ? nullptr : shows.c_str());
     if (isDown && wait) tick();
+}
+
+/// Nobody tells about keys that come up on the lock screen, at a question of the system or in an administrator's window. So
+/// ask about those that seem to be held; Windows calls them up in all of these places.
+void Cats::letGo() {
+    for (size_t which = 0; which < down.size(); which++) {
+        Held &k = down[which];
+        if (!k.on || seconds() - k.heard < 1.5 || GetAsyncKeyState(k.key) < 0) continue;
+        k = {};
+        nk_key(core, nk_key_for_windows(int(which & 0x7F), int(which >> 7)), 0, nullptr);
+    }
 }
 
 // ── Time ──
@@ -191,11 +204,12 @@ void Cats::tick() {
     if (script) nk_script_play(script, core, now - started);
     else lookAtPointer();
     int state = nk_tick(core, now);
-    if (!hidden) painter.draw(core, window, corner);
+    painter.draw(core, window, corner); // also behind a full screen, or the last letter would stay in the picture
     updateSounds(core, !hidden);
     if (now > nextSave) save();
     if (now > nextCheck) {
         nextCheck = now + 1;
+        letGo();
         bool hide = settings::get(L"hideFullscreen", 1) && covered();
         if (hide != hidden) {
             hidden = hide;

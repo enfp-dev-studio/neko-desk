@@ -229,7 +229,7 @@ final class Stage {
             keys?.forget()
         }
         let state = nk_tick(core, now)
-        if !hiddenForFullscreen { window.scene.show(sprites(of: core), pictures) }
+        window.scene.show(sprites(of: core), pictures) // also behind a full screen, or the last letter would stay in the picture
         sounds.update(core, audible: !hiddenForFullscreen)
         if now > nextSave { save() }
         if lively != (state == Int32(NK_LIVELY)) {
