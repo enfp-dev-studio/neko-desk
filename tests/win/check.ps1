@@ -4,7 +4,7 @@ param([string]$Program, [string]$Out)
 $ErrorActionPreference = 'Stop'
 $watcher = Join-Path (Resolve-Path (Split-Path $Program)) 'watch.exe'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives @'
+Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Threading.Thread @'
 using System;
 using System.Diagnostics;
 using System.Drawing;
