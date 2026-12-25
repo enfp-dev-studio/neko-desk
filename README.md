@@ -20,6 +20,8 @@ macOS 13+ · Windows 10 (1809)+
 - 비밀번호 칸에서는 눈을 감고 아무것도 누르지 않아요. 앱이 비밀번호 칸이라고 알려 줄 때만 알아볼 수 있어요.
 - 스스로 인터넷에 연결하지 않아요. 메뉴에서 고르면 브라우저를 열 뿐이에요.
 
+**고양이들** · 휴대폰 앱 ‘고양이 공부방’에 사는 고양이들이에요. 러시안 블루와 랙돌은 휴대폰 앱에서 특별 상품(앱 내 구매)이에요. 그림은 AI 도구로 그렸어요.
+
 ## English
 
 A cat in a corner of your screen types along with you, sitting while you type slowly and lying down when you type fast. Cheese from Neko Study Room comes first; Russian Blue and Ragdoll can join from the menu. Work in progress.
@@ -36,6 +38,8 @@ A cat in a corner of your screen types along with you, sitting while you type sl
 - In password fields the cats close their eyes and press nothing. They can only tell when an app says the field is for a password.
 - It never goes online by itself. It only opens your browser when you pick that from the menu.
 
+**The cats** · They live in the phone app Neko Study Room, where Russian Blue and Ragdoll are in-app purchases. The pictures were drawn with AI tools.
+
 ## 日本語
 
 キーを打つと、画面のすみのねこもいっしょに打ちます。ゆっくり打つとすわって、速く打つとねそべって押します。最初はねこの勉強部屋のチーズが出てきて、メニューからロシアンブルーとラグドールもよべます。まだ制作中です。
@@ -51,6 +55,8 @@ A cat in a corner of your screen types along with you, sitting while you type sl
 - パソコンに残るのは、今日キーを押した回数とアプリの設定だけです。
 - パスワード欄では目を閉じて、何も押しません。アプリがパスワード欄だと知らせてくれるときだけ見分けられます。
 - アプリが自分からインターネットにつなぐことはありません。メニューで選んだときにブラウザを開くだけです。
+
+**ねこたち** · スマホアプリ「ねこの勉強部屋」に住んでいるねこたちです。ロシアンブルーとラグドールは、スマホアプリでは特別商品（アプリ内課金）です。イラストはAIツールで描きました。
 
 ## Build
 
