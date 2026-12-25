@@ -26,14 +26,16 @@ jobs:
         run: ./tests/run.sh
       - name: Build
         run: ./build.sh
+      - name: Asking for Input Monitoring
+        run: swiftc -O tests/mac/drive.swift -o build/drive && ./tests/mac/permission.sh out
       - name: Type for real and film it
+        if: always()
         run: |
-          mkdir -p out
-          swiftc -O tests/mac/drive.swift -o build/drive
+          tests/mac/input-monitoring.sh on
           open "build/Neko Desk.app" --args -greeted YES
           sleep 4
           screencapture -x out/start.png
-          screencapture -v -V 75 -x out/typing.mov &
+          screencapture -v -V 85 -x out/typing.mov &
           film=$!
           ok=0; build/drive out/result.json || ok=$?
           screencapture -x out/end.png
@@ -56,7 +58,7 @@ jobs:
       - name: Build
         run: ./build.sh && swiftc -O tests/mac/drive.swift -o build/drive
       - name: Menus and windows in three languages
-        run: ./tests/mac/menus.sh out
+        run: ./tests/mac/input-monitoring.sh on && ./tests/mac/menus.sh out
       - name: Film a quick nap
         if: always()
         run: |

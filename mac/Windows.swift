@@ -1,29 +1,78 @@
 import AppKit
 import UniformTypeIdentifiers
 
-/// The greeting on the first launch: what this is, how to move it, how to quit.
+/// The greeting on the first launch: asks for Input Monitoring first, then says what to do. Also opened from the menu
+/// while the permission is missing.
 final class Hello: NSObject, NSPopoverDelegate {
+    private enum Page { case ask, settings, ready }
     private let popover = NSPopover()
+    private let stage: Stage
     private let done: () -> Void
+    private var waiting: Timer?
 
     init(above stage: Stage, done: @escaping () -> Void) {
+        self.stage = stage
         self.done = done
         super.init()
-        let ok = NSButton(title: text(NK_T_HELLO_OK), target: self, action: #selector(close))
-        ok.bezelStyle = .rounded
-        let stack = column([label(NK_T_HELLO_TITLE, size: 15, weight: .bold), label(NK_T_HELLO_BODY, width: 270), ok])
+        popover.behavior = .applicationDefined
+        popover.delegate = self
+        show(stage.mayListen ? .ready : .ask)
+        popover.show(relativeTo: stage.contentInView, of: stage.window.scene, preferredEdge: .maxY)
+        waiting = stage.mayListen ? nil : Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [unowned self] timer in
+            guard stage.mayListen else { return }
+            timer.invalidate()
+            show(.ready)
+        }
+    }
+
+    private func show(_ page: Page) {
+        let title, body: Int, buttons: [NSButton]
+        switch page {
+        case .ask:
+            (title, body) = (NK_T_ASK_TITLE, NK_T_ASK_BODY)
+            buttons = [button(NK_T_LATER, #selector(close)), button(NK_T_ALLOW, #selector(ask), main: true)]
+        case .settings:
+            (title, body) = (NK_T_SETTINGS_TITLE, NK_T_SETTINGS_BODY)
+            buttons = [button(NK_T_LATER, #selector(close)), button(NK_T_REOPEN, #selector(reopen)),
+                       button(NK_T_OPEN_SETTINGS, #selector(openSettings), main: true)]
+        case .ready:
+            (title, body) = (NK_T_HELLO_TITLE, NK_T_HELLO_BODY)
+            buttons = [button(NK_T_HELLO_OK, #selector(close), main: true)]
+        }
+        let stack = column([label(title, size: 15, weight: .bold, width: 280), label(body, width: 280), row(buttons)])
         stack.alignment = .leading
         stack.edgeInsets = NSEdgeInsets(top: 16, left: 18, bottom: 16, right: 18)
         stack.setCustomSpacing(14, after: stack.arrangedSubviews[1])
-        stack.widthAnchor.constraint(equalToConstant: 270 + 18 * 2).isActive = true
-        popover.contentViewController = NSViewController()
-        popover.contentViewController!.view = stack
-        popover.behavior = .applicationDefined
-        popover.delegate = self
-        popover.show(relativeTo: stage.contentInView, of: stage.window.scene, preferredEdge: .maxY)
+        stack.widthAnchor.constraint(equalToConstant: 280 + 18 * 2).isActive = true
+        let content = NSViewController()
+        content.view = stack
+        popover.contentViewController = content
+    }
+    private func button(_ name: Int, _ action: Selector, main: Bool = false) -> NSButton {
+        let button = NSButton(title: text(name), target: self, action: action)
+        button.bezelStyle = .rounded
+        if main { button.keyEquivalent = "\r" }
+        return button
+    }
+
+    /// The system asks only the first time; after that the switch is in System Settings.
+    @objc private func ask() {
+        CGRequestListenEventAccess()
+        show(.settings)
+    }
+    @objc private func openSettings() { NSWorkspace.shared.open(Links.inputMonitoring) }
+    @objc private func reopen() {
+        let fresh = NSWorkspace.OpenConfiguration()
+        fresh.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: fresh) { _, _ in
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+        }
     }
     @objc private func close() { popover.close() }
-    func popoverDidClose(_ notification: Notification) { done() }
+    func popoverDidClose(_ notification: Notification) {
+        waiting?.invalidate()
+        done()
+    }
 }
 
 /// Today's card, the phone page and the about window.

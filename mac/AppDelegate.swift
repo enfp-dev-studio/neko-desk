@@ -10,8 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Settings.registerDefaults()
-        // Keeps the key check on time while other apps are in front. The Mac can still go to sleep.
-        activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Following key presses")
+        // Keeps the cats on time while other apps are in front. The Mac can still go to sleep.
+        activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Following the keyboard")
 
         stage = Stage()
         stage.onMenu = { [unowned self] event in
@@ -29,11 +29,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.button!.setAccessibilityLabel("Neko Desk")
         statusItem.menu = makeMenu()
 
-        if !Settings.greeted {
-            hello = Hello(above: stage) { [unowned self] in
-                Settings.greeted = true
-                hello = nil
-            }
+        if !Settings.greeted { greet() }
+    }
+
+    @objc private func greet() {
+        guard hello == nil else { return }
+        hello = Hello(above: stage) { [unowned self] in
+            Settings.greeted = true
+            hello = nil
         }
     }
 
@@ -41,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Opening the app again brings the greeting back, for anyone looking for the cats or the menu.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if hello == nil { hello = Hello(above: stage) { [unowned self] in hello = nil } }
+        greet()
         return false
     }
 
@@ -57,6 +60,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func fill(_ menu: NSMenu) {
         menu.removeAllItems()
+        if !stage.mayListen {
+            menu.addItem(item(NK_T_ALLOW_MENU, #selector(greet)))
+            menu.addItem(.separator())
+        } else if stage.isPrivate {
+            menu.addItem(NSMenuItem(title: text(NK_T_PRIVATE_NOW), action: nil, keyEquivalent: ""))
+            menu.addItem(.separator())
+        }
         let cats = NSMenu()
         for (breed, name) in [NK_T_CHEESE, NK_T_RUSSIAN, NK_T_RAGDOLL].enumerated() {
             let on = Settings.cats >> breed & 1 == 1
@@ -129,6 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 }
 
 enum Links {
+    static let inputMonitoring = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!
     static let downloads = URL(string: "https://enfp-dev-studio.github.io/neko-desk/")!
     static let phoneApp = URL(string: "https://enfp-dev-studio.github.io/neko-desk/app/?m=menu")!
 }

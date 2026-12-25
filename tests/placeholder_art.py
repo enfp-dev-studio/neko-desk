@@ -32,7 +32,6 @@ for cat, colour in {"cheese": "#ffd966", "russian": "#ffbec9", "ragdoll": "#a0d9
     picture(f"cats/{cat}/desk/shadow.png", (200, 40))
     picture(f"keyboard/cap_{cat}.png", (388, 280), box((388, 280), colour))
     cats[cat] = {"anchor": [body.width / 2, body.height - 16], "scale": SCALE[cat], "rest": 0.975, "breath": [3.5, 0], "shadow": [0, 0],
-                 "weight": {"cheese": 5, "russian": 3, "ragdoll": 2}[cat],
                  "press": dict(zip(["down_s", "hold_s", "spring", "damping", "depth", "squash", "dip"], PRESS[cat]))}
 trays = []
 for n in [1, 2, 3]:

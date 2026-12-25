@@ -2,14 +2,17 @@ import AppKit
 import AVFoundation
 import CoreVideo
 
-/// Runs the cats: counts key presses, follows the pointer, and draws only when something moves.
+/// Runs the cats: passes on the keys, follows the pointer, and draws only when something moves.
 final class Stage {
     let window = CatsWindow()
     let core = nk_create(UInt32.random(in: 1...UInt32.max))!
     let pictures = Pictures()
     var onMenu: ((NSEvent) -> Void)?
 
-    private let keys: KeyCounter = Options.script.map(ScriptedKeys.init(file:)) ?? SystemKeys()
+    private(set) var isPrivate = false
+    private var keys: Keys?
+    private let script = Options.script.map { nk_script(try! String(contentsOfFile: $0, encoding: .utf8))! }
+    private let started = CACurrentMediaTime()
     private let sounds = Sounds()
     private var timer: Timer?
     private var link: CVDisplayLink?
@@ -23,8 +26,7 @@ final class Stage {
     private var nextSave = 0.0
     private let fullscreen = FullscreenWatcher()
 
-    /// Without a key press nothing is drawn faster than this, and a press is noticed within one step.
-    private static let pollInterval = 0.02
+    /// While nothing moves quickly. A key press does not wait for this.
     private static let slowFrame = 0.04
     private static let sizes: [CGFloat] = [0.75, 1, 1.4]
 
@@ -70,7 +72,15 @@ final class Stage {
         window.orderFrontRegardless()
         fullscreen.enabled = Settings.hideFullscreen
         schedule()
+        guard script == nil else { return }
+        keys = Keys(onKey: { [unowned self] spot, down in
+            nk_key(core, spot, down ? 1 : 0)
+            if down, !lively, !hiddenForFullscreen { tick() }
+        }, onLost: { [unowned self] in nk_release_keys(core) })
     }
+
+    /// Nothing to ask for when a script does the typing.
+    var mayListen: Bool { script != nil || Keys.allowed }
 
     func applySettings() {
         nk_set_cats(core, Int32(Settings.cats))
@@ -178,7 +188,7 @@ final class Stage {
         if let link, wantsLink != CVDisplayLinkIsRunning(link) {
             _ = wantsLink ? CVDisplayLinkStart(link) : CVDisplayLinkStop(link)
         }
-        let interval = wantsLink ? 0 : hiddenForFullscreen ? 0.25 : Stage.pollInterval
+        let interval = wantsLink ? 0 : hiddenForFullscreen ? 0.25 : Stage.slowFrame
         guard interval != (timer?.timeInterval ?? 0) else { return }
         timer?.invalidate()
         timer = nil
@@ -191,23 +201,26 @@ final class Stage {
 
     private func poll() {
         followPointer()
-        keys.read()
-        if keys.downs > 0 || CACurrentMediaTime() - lastTick >= Stage.slowFrame - 0.003 { tick() }
+        tick()
     }
 
     private func frame() {
         guard lively, CACurrentMediaTime() - lastTick > 1.0 / 60 - 0.004 else { return } // 60 even on a 120 Hz screen
         followPointer()
-        keys.read()
         tick()
     }
 
     private func tick() {
         let now = CACurrentMediaTime()
         lastTick = now
-        if let breed = keys.pet() { nk_pet(core, breed) }
-        let state = nk_tick(core, now, keys.downs, keys.ups)
-        keys.clear()
+        if let script {
+            nk_script_play(script, core, now - started)
+        } else if isPrivate != Keys.isPrivate {
+            isPrivate.toggle()
+            nk_set_private(core, isPrivate ? 1 : 0)
+            keys?.forget()
+        }
+        let state = nk_tick(core, now)
         if !hiddenForFullscreen { window.scene.show(sprites(of: core), pictures) }
         sounds.update(core, audible: !hiddenForFullscreen)
         if now > nextSave { save() }
@@ -223,54 +236,6 @@ final class Stage {
         let day = nk_today(core, &count)
         if count != savedCount { Settings.today = (day, count) }
         savedCount = count
-    }
-}
-
-// MARK: - Keys
-
-/// How many times any key went down and up since the last frame. Which key is never known.
-class KeyCounter {
-    var downs: Int32 = 0
-    var ups: Int32 = 0
-    func read() {}
-    func pet() -> Int32? { nil }
-    final func clear() { downs = 0; ups = 0 }
-}
-
-/// The window server's running totals. Reading them needs no permission.
-final class SystemKeys: KeyCounter {
-    private var lastDown = SystemKeys.total(.keyDown)
-    private var lastUp = SystemKeys.total(.keyUp)
-
-    private static func total(_ type: CGEventType) -> UInt32 {
-        CGEventSource.counterForEventType(.combinedSessionState, eventType: type)
-    }
-    override func read() {
-        let down = SystemKeys.total(.keyDown), up = SystemKeys.total(.keyUp)
-        downs += Int32(truncatingIfNeeded: down &- lastDown)
-        ups += Int32(truncatingIfNeeded: up &- lastUp)
-        lastDown = down
-        lastUp = up
-    }
-}
-
-final class ScriptedKeys: KeyCounter {
-    private let script: OpaquePointer
-    private let start = CACurrentMediaTime()
-    private var last: Int64 = 0
-
-    init(file: String) {
-        script = nk_script(try! String(contentsOfFile: file, encoding: .utf8))
-    }
-    override func read() {
-        let total = nk_script_keys(script, CACurrentMediaTime() - start)
-        downs += Int32(total - last)
-        ups += Int32(total - last)
-        last = total
-    }
-    override func pet() -> Int32? {
-        let breed = nk_script_pet(script, CACurrentMediaTime() - start)
-        return breed < 0 ? nil : breed
     }
 }
 

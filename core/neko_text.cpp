@@ -121,9 +121,9 @@ constexpr const char *kText[][NK_LANGUAGES] = {
      "Version",
      "バージョン"},
     // ABOUT_PRIVACY
-    {"키를 누른 횟수만 세고, 어떤 키인지는 알지 못해요. 스스로 인터넷에 연결하지 않아요.",
-     "It only counts key presses and never knows which key. It never goes online by itself.",
-     "キーを押した回数だけを数え、どのキーかはわかりません。自分からインターネットにつなぐこともありません。"},
+    {"어떤 키를 눌렀는지는 고양이가 그 자리를 누르는 순간에만 쓰고, 저장하거나 보내지 않아요. 남기는 건 오늘 몇 번 눌렀는지뿐이에요. 비밀번호 칸에서는 눈을 감아요. 스스로 인터넷에 연결하지 않아요.",
+     "Which key you pressed is used only at that moment, to press the same spot. It is never saved or sent; only today's number of presses is kept. In password fields the cats close their eyes. The app never goes online by itself.",
+     "どのキーを押したかは、ねこが同じ場所を押すその瞬間にだけ使い、保存も送信もしません。残すのは今日の回数だけです。パスワード欄では目を閉じます。自分からインターネットにつなぐこともありません。"},
     // ABOUT_ART
     {"그림은 AI 도구로 그렸어요. 그림과 앱 이름의 권리는 enfpdev에 있어요. 울음과 골골 소리는 Freesound의 CC0 녹음이에요.",
      "The pictures were drawn with AI tools. The artwork and app name belong to enfpdev. Meows and purrs are CC0 recordings from Freesound.",
@@ -148,6 +148,46 @@ constexpr const char *kText[][NK_LANGUAGES] = {
     {"닫기",
      "Close",
      "閉じる"},
+    // ASK_TITLE
+    {"고양이가 키 자리를 볼 수 있게 허락해 주세요",
+     "Let the cats see which key goes down",
+     "ねこにキーの場所を見せてください"},
+    // ASK_BODY
+    {"친 키와 같은 자리를 고양이가 눌러요. 그러려면 macOS의 ‘입력 모니터링’ 허락이 필요해요.\n\n• 누른 키는 그 순간에만 쓰고, 저장하거나 보내지 않아요\n• 비밀번호 칸에서는 눈을 감고 아무것도 누르지 않아요\n• 스스로 인터넷에 연결하지 않아요",
+     "The cats press the same spot you do. For that, macOS asks you to allow Input Monitoring.\n\n• A key is used only at that moment, never saved or sent\n• In password fields the cats close their eyes and press nothing\n• The app never goes online by itself",
+     "あなたが押したキーと同じ場所をねこが押します。そのためにmacOSの「入力監視」の許可が必要です。\n\n• 押したキーはその瞬間にだけ使い、保存も送信もしません\n• パスワード欄では目を閉じて、何も押しません\n• 自分からインターネットにつなぐことはありません"},
+    // ALLOW
+    {"허용하기",
+     "Allow…",
+     "許可する"},
+    // LATER
+    {"나중에",
+     "Not Now",
+     "あとで"},
+    // SETTINGS_TITLE
+    {"시스템 설정에서 Neko Desk를 켜 주세요",
+     "Turn on Neko Desk in System Settings",
+     "システム設定でオンにしてください"},
+    // SETTINGS_BODY
+    {"개인정보 보호 및 보안 → 입력 모니터링에서 Neko Desk를 켜면 돼요.\n\n켰는데도 이 안내가 그대로면 앱을 다시 열어 주세요. 켜지 않아도 고양이들은 여기서 쉬어요.",
+     "It is under Privacy & Security → Input Monitoring.\n\nIf this message stays after you turn it on, reopen the app. Without it the cats simply rest here.",
+     "「プライバシーとセキュリティ」→「入力監視」でNeko Deskをオンにします。\n\nオンにしてもこの案内が消えないときは、アプリを開き直してください。オンにしなくても、ねこたちはここで休んでいます。"},
+    // OPEN_SETTINGS
+    {"설정 열기",
+     "Open Settings",
+     "設定を開く"},
+    // REOPEN
+    {"앱 다시 열기",
+     "Reopen",
+     "開き直す"},
+    // ALLOW_MENU
+    {"키 입력 허용하기…",
+     "Allow Key Input…",
+     "キー入力を許可する…"},
+    // PRIVATE_NOW
+    {"비밀번호 보호 중이라 눈을 감고 있어요",
+     "Eyes Closed for Password Protection",
+     "パスワード保護中なので目を閉じています"},
 };
 static_assert(sizeof kText / sizeof *kText == NK_TEXTS, "every text needs its words");
 } // namespace

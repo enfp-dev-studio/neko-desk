@@ -1,6 +1,10 @@
 // Drives the running app with real key presses and clicks and measures what appears on screen.
 // Needs permission to post events and to record the screen (GitHub's macOS runners have both).
-// Usage: drive <result.json>, or drive --on-screen to check only that the cats are inside a screen
+// Usage: drive <result.json>
+//        drive --on-screen          are the cats inside a screen?
+//        drive --type <n>           n presses, a different key each time
+//        drive --click <button>     a button in the greeting; fails when it is not there
+//        drive --quit
 import AppKit
 import CoreMedia
 import ScreenCaptureKit
@@ -19,11 +23,16 @@ func wait(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(s
 
 // MARK: Input
 
+/// Every letter, digit and symbol, then return, tab, space and backspace: virtual key codes from HIToolbox/Events.h.
+let allKeys: [CGKeyCode] = Array(0x00...0x09) + Array(0x0B...0x33)
+var nextKey = 0
 let source = CGEventSource(stateID: .hidSystemState)
 func key(down: Bool, again: Bool = false) {
-    let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)!
+    let event = CGEvent(keyboardEventSource: source, virtualKey: allKeys[nextKey % allKeys.count], keyDown: down)!
+    event.flags = [] // no shift or command left over
     if again { event.setIntegerValueField(.keyboardEventAutorepeat, value: 1) }
     event.post(tap: .cghidEventTap)
+    if !down { nextKey += 1 }
 }
 func type(_ perSecond: Double, for seconds: Double) async -> Int {
     let start = now()
@@ -51,13 +60,42 @@ func click(_ p: CGPoint) async {
 
 // MARK: The cats' window
 
-func cats() -> (id: CGWindowID, frame: CGRect, alpha: Double)? {
+func windows() -> [(id: CGWindowID, name: String, frame: CGRect, alpha: Double)] {
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
-    for w in list where w[kCGWindowOwnerName as String] as? String == "Neko Desk" && w[kCGWindowLayer as String] as? Int == 25 {
-        let frame = CGRect(dictionaryRepresentation: w[kCGWindowBounds as String] as! NSDictionary)!
-        if frame.width > 200 { return (w[kCGWindowNumber as String] as! CGWindowID, frame, w[kCGWindowAlpha as String] as! Double) }
+    return list.filter { $0[kCGWindowOwnerName as String] as? String == "Neko Desk" }.map {
+        ($0[kCGWindowNumber as String] as! CGWindowID, $0[kCGWindowName as String] as? String ?? "",
+         CGRect(dictionaryRepresentation: $0[kCGWindowBounds as String] as! NSDictionary)!, $0[kCGWindowAlpha as String] as! Double)
     }
-    return nil
+}
+func cats() -> (id: CGWindowID, name: String, frame: CGRect, alpha: Double)? { windows().first { $0.name == "Neko Desk" } }
+func neko() -> NSRunningApplication? { NSRunningApplication.runningApplications(withBundleIdentifier: "com.enfpdev.nekodesk").first }
+
+/// Presses a button in the greeting, which floats above the cats.
+func clickButton(_ title: String) -> Bool {
+    func get(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+        var value: CFTypeRef?
+        AXUIElementCopyAttributeValue(element, name as CFString, &value)
+        return value
+    }
+    func find(in element: AXUIElement) -> AXUIElement? {
+        let role = get(element, kAXRoleAttribute) as? String, name = get(element, kAXTitleAttribute) as? String ?? ""
+        print("  ", role ?? "?", name)
+        if role == kAXButtonRole, name == title { return element }
+        for child in get(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+            if let found = find(in: child) { return found }
+        }
+        return nil
+    }
+    for window in windows() where window.name != "Neko Desk" && window.frame.height > 100 {
+        var under: AXUIElement?
+        AXUIElementCopyElementAtPosition(AXUIElementCreateApplication(neko()!.processIdentifier),
+                                         Float(window.frame.midX), Float(window.frame.midY), &under)
+        while let element = under, ![kAXPopoverRole, kAXWindowRole].contains(get(element, kAXRoleAttribute) as? String) {
+            under = get(element, kAXParentAttribute).map { $0 as! AXUIElement }
+        }
+        if let under, let button = find(in: under) { return AXUIElementPerformAction(button, kAXPressAction as CFString) == .success }
+    }
+    return false
 }
 func setting(_ name: String) -> Double? {
     CFPreferencesAppSynchronize("com.enfpdev.nekodesk" as CFString)
@@ -141,14 +179,16 @@ func smoothness(_ frames: [Double], seconds: Double) -> [String: Any] {
     backdrop.backgroundColor = NSColor(srgbRed: 0.90, green: 0.93, blue: 0.90, alpha: 1)
     let page = Page()
     backdrop.contentView = page
+    let password = NSSecureTextField(frame: NSRect(x: 40, y: 40, width: 240, height: 24))
+    page.addSubview(password)
     backdrop.makeKeyAndOrderFront(nil)
     backdrop.makeFirstResponder(page)
     app.activate(ignoringOtherApps: true)
     await wait(1)
 
+    let already = Int(setting("dayCount") ?? 0)
     guard let window = cats() else { check("window", false, "not found"); return }
     check("window", true, "\(window.frame)")
-    let startCount = CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown)
     let watcher = Watcher()
     try await watcher.start(window.id)
     await wait(1)
@@ -167,7 +207,6 @@ func smoothness(_ frames: [Double], seconds: Double) -> [String: Any] {
     }
     results["recorder frames by status"] = Dictionary(uniqueKeysWithValues: watcher.samples.map { ("\($0)", $1) })
     delays.sort()
-    check("system counter follows posted keys", CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown) &- startCount >= 20, sent)
     check("presses answered", delays.count == 20, delays.count)
     if !delays.isEmpty { check("delay ms (median, worst)", delays[delays.count / 2] <= 50, [Int(delays[delays.count / 2]), Int(delays.last!)]) }
 
@@ -186,7 +225,22 @@ func smoothness(_ frames: [Double], seconds: Double) -> [String: Any] {
     await wait(0.5)
     for _ in 0..<45 { key(down: true, again: true); await wait(0.033) }
     key(down: false)
+    sent += 1
     await wait(0.5)
+
+    // A password field: nothing moves and nothing is counted.
+    backdrop.makeFirstResponder(password)
+    await wait(0.5)
+    nextKey = 0 // letters and digits: tab would leave the field
+    let hidden = now()
+    _ = await type(5, for: 4)
+    check("password field is filled", password.stringValue.count >= 10, password.stringValue.count)
+    check("nothing moves for a password", watcher.changes(after: hidden + 0.3).isEmpty, watcher.changes(after: hidden + 0.3).count)
+    screenshot("password")
+    password.stringValue = ""
+    backdrop.makeFirstResponder(page)
+    await wait(0.5)
+    sent += await type(5, for: 2)
 
     // Clicks: through the empty corner, but not through a cat. Then petting and dragging.
     let corner = CGPoint(x: window.frame.minX + 6, y: window.frame.minY + 6)
@@ -220,17 +274,37 @@ func smoothness(_ frames: [Double], seconds: Double) -> [String: Any] {
     check("back after full screen", cats()?.alpha == 1, cats()?.alpha ?? -1)
 
     await watcher.stop()
-    NSRunningApplication.runningApplications(withBundleIdentifier: "com.enfpdev.nekodesk").first?.terminate()
+    neko()?.terminate()
     await wait(1.5)
     let count = Int(setting("dayCount") ?? -1)
-    check("kneads counted (typed \(sent), held key adds 1 to 3)", (sent + 1...sent + 3).contains(count), count)
+    check("presses counted, all but the password (\(sent))", count - already == sent, count - already)
 }
 
-if CommandLine.arguments[1] == "--on-screen" {
+func screenshot(_ name: String) {
+    let folder = URL(fileURLWithPath: CommandLine.arguments[1]).deletingLastPathComponent().path
+    try! Process.run(URL(fileURLWithPath: "/usr/sbin/screencapture"), arguments: ["-x", "\(folder)/\(name).png"]).waitUntilExit()
+}
+
+switch CommandLine.arguments[1] {
+case "--type":
+    for _ in 0..<Int(CommandLine.arguments[2])! {
+        key(down: true)
+        usleep(40_000)
+        key(down: false)
+        usleep(120_000)
+    }
+    exit(0)
+case "--click": exit(clickButton(CommandLine.arguments[2]) ? 0 : 1)
+case "--quit":
+    neko()?.terminate()
+    usleep(1_500_000)
+    exit(neko() == nil ? 0 : 1)
+case "--on-screen":
     let screens = NSScreen.screens.map(\.frame), frame = cats()?.frame ?? .zero
     let content = CGRect(x: frame.minX, y: frame.midY, width: frame.width, height: frame.height / 2)
     print("cats at \(frame), screens \(screens)")
     exit(screens.contains { $0.insetBy(dx: -12, dy: -12).contains(content) } ? 0 : 1)
+default: break
 }
 
 Task { @MainActor in

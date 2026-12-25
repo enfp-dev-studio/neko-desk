@@ -1,7 +1,7 @@
 import AppKit
 
 // Test and filming options. Without them the app runs exactly the same way, only with real keys.
-//   --script <file>   key presses and petting on a timeline (see nk_script in core/neko.h)
+//   --script <file>   keys and petting on a timeline (see nk_script in core/neko.h)
 //   --speed <n>       resting time runs n times faster
 //   --lang ko|en|ja   instead of the system language
 // Any saved setting can also be overridden for one run, e.g. -cats 7 -size 1 -greeted YES

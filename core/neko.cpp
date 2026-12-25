@@ -1,4 +1,5 @@
 #include "neko.h"
+#include "keys.h"
 
 #include <algorithm>
 #include <array>
@@ -20,7 +21,7 @@ constexpr const char *kPoseFile[POSES] = {"desk/body", "yawn", "groom", "groom2"
                                           "scared", "startle_air"};
 struct PoseFit { float dx, dy, scale; bool flip, skip; };
 struct Press { float downS[2], holdS[2], spring[2], damping, depth, squash, dip; }; // pairs: unhurried, fast
-struct CatMotion { float scale; Vec anchor; float weight, rest, breath[2]; Vec shadow; Press press; PoseFit poses[POSES - 1]; };
+struct CatMotion { float scale; Vec anchor; float rest, breath[2]; Vec shadow; Press press; PoseFit poses[POSES - 1]; };
 
 #include "motion_data.h"
 
@@ -121,7 +122,6 @@ struct Cat {
     bool asleep = false;     // from the moment it heads for sleep
     bool waking = false;     // on its way back to the keyboard
     Knead knead;
-    float credit = 0;
     double nextBlink = 1, blinkAt = -10;
     double happyUntil = -10, petAt = -10, purrUntil = -10;
     float rub = 0;
@@ -132,7 +132,6 @@ struct Particle { int image; float x, y, size; double at; };
 constexpr double kBlink = 0.13;
 constexpr double kRestAfter = 20;                                 // small habits begin
 constexpr double kSleepAfter[NK_BREEDS] = {240, 360, 120};
-constexpr int kHeldKey = 3;                                       // downs without an up before it counts as holding a key
 constexpr float kFxPx = 78, kFxRise = 120;
 constexpr double kFxLife = 1.5;
 
@@ -149,8 +148,9 @@ struct NekoCore {
     std::deque<double> recent; // presses in the last five seconds
     double now = 0, idle = 0, speed = 1, nextHabit = 0;
     double lastDown = -10, streakFrom = 0, nextSparkle = 0;
-    int outstanding = 0;
-    bool started = false, excited = false;
+    std::vector<int> pressed;         // spots pressed since the last tick
+    std::array<int, NK_SPOTS> held{}; // real keys that are down on each spot
+    bool started = false, excited = false, isPrivate = false;
     float hoverX = 0, hoverY = 0;
     int hoverCat = NK_HIT_NONE;
     int day = 0;
@@ -240,7 +240,6 @@ struct NekoCore {
         squash *= end;
     }
     bool kneading(int b) const { return now - cats[b].knead.at < 0.45; }
-    bool kneadBusy(int b) const { return now - cats[b].knead.at < 0.12; }
 
     void kneadPress(int b) {
         Cat &c = cats[b];
@@ -267,31 +266,46 @@ struct NekoCore {
         }
     }
 
-    void press() {
-        // Each press gives every cat credit by temperament; the one with the most kneads. A little noise keeps
-        // cheese and ragdoll loose, while russian keeps its steady turn.
-        int who = -1;
-        float best = -1e9f, total = 0;
-        for (int b = 0; b < NK_BREEDS; b++) {
-            Cat &c = cats[b];
-            if (!c.on || !c.steps.empty()) continue;
-            c.credit += motion::cats[b].weight;
-            total += motion::cats[b].weight;
-            float score = c.credit + (b == NK_RUSSIAN ? 0 : random(-2, 2));
-            if (kneadBusy(b)) score -= 100;
-            if (score > best) { best = score; who = b; }
+    // Each cat looks after its share of the keyboard, left to right. The space bar goes to whoever rested longest.
+    int catFor(int spot) const {
+        int on[NK_BREEDS], n = 0, who = -1;
+        for (int b = 0; b < NK_BREEDS; b++)
+            if (cats[b].on) on[n++] = b;
+        const Place &at = kPlaces[spot];
+        int mine = std::min(int((at.column + at.width / 2) / kColumns * float(n)), n - 1);
+        double best = 1e18;
+        for (int i = 0; i < n; i++) {
+            const Cat &c = cats[on[i]];
+            if (!c.steps.empty()) continue; // still waking up: the nearest one helps out
+            double score = spot == AT_SPACE ? c.knead.at : std::abs(i - mine);
+            if (score < best) { best = score; who = on[i]; }
         }
-        if (who < 0) { // everyone is still waking up: a key gives way under one of them
-            for (int b = 0; b < NK_BREEDS; b++)
-                if (cats[b].on && cats[b].waking && cats[b].startled) kneadPress(b);
-            return;
-        }
-        cats[who].credit -= total;
-        kneadPress(who);
+        return who;
+    }
+    void press(int spot) {
+        int who = catFor(spot);
+        if (who >= 0) return kneadPress(who);
+        for (int b = 0; b < NK_BREEDS; b++) // everyone is still waking up: a key gives way under one of them
+            if (cats[b].on && cats[b].waking && cats[b].startled) kneadPress(b);
     }
 
-    void typed(int n) {
-        count += n;
+    void key(int spot, bool down) {
+        if (isPrivate || spot < 0 || spot >= NK_SPOTS) return;
+        held[size_t(spot)] = std::max(0, held[size_t(spot)] + (down ? 1 : -1));
+        if (down) pressed.push_back(spot);
+    }
+    void releaseKeys() { held.fill(0); }
+    void setPrivate(bool on) {
+        if (on == isPrivate) return;
+        isPrivate = on;
+        pressed.clear();
+        releaseKeys();
+        for (int b = 0; b < NK_BREEDS; b++)
+            if (on && !cats[b].asleep) sitDown(b);
+    }
+
+    void typed() {
+        count += int64_t(pressed.size());
         idle = 0;
         nextHabit = kRestAfter;
         if (now - lastDown > 1) { streakFrom = now; recent.clear(); }
@@ -308,10 +322,11 @@ struct NekoCore {
         for (int b = 0; b < NK_BREEDS; b++)
             if (cats[b].on && !cats[b].asleep && !cats[b].waking && !cats[b].steps.empty()) sitDown(b); // drop the habit and knead
 
-        for (int i = 0; i < n; i++) {
+        for (int spot : pressed) {
             recent.push_back(now);
-            press();
+            press(spot);
         }
+        pressed.clear();
     }
 
     // ── Petting and effects ──
@@ -371,7 +386,7 @@ struct NekoCore {
         if (d != day) { day = d; count = 0; }
     }
 
-    int tick(double t, int downs, int ups) {
+    int tick(double t) {
         double dt = started ? std::max(0.0, t - now) : 0;
         started = true;
         if (int64_t(t) != int64_t(now) || !day) rollDay();
@@ -379,11 +394,9 @@ struct NekoCore {
         idle += dt * speed;
         for (auto &c : cats) c.rub = std::max(0.f, c.rub - float(dt) * 120);
 
-        // A held key keeps repeating without coming back up. Only its first few repeats knead.
-        if (now - lastDown > 0.7) outstanding = 0;
-        int n = std::min(downs, std::max(0, kHeldKey - outstanding));
-        if (downs) lastDownSeen(n);
-        outstanding = ups ? 0 : outstanding + downs;
+        if (!pressed.empty()) typed();
+        for (int keys : held)
+            if (keys) idle = 0; // holding a key: someone is there
 
         for (int b = 0; b < NK_BREEDS; b++) {
             Cat &c = cats[b];
@@ -397,7 +410,7 @@ struct NekoCore {
             openEyes(b);
             if (!c.asleep && c.steps.empty() && idle >= kSleepAfter[b]) goToSleep(b);
         }
-        if (idle >= kRestAfter && idle >= nextHabit) {
+        if (!isPrivate && idle >= kRestAfter && idle >= nextHabit) {
             nextHabit = idle + random(5, 11);
             std::vector<int> free;
             for (int b = 0; b < NK_BREEDS; b++)
@@ -417,10 +430,6 @@ struct NekoCore {
 
         draw();
         return liveliness();
-    }
-    void lastDownSeen(int n) {
-        if (n > 0) typed(n);
-        else lastDown = now, idle = 0; // still holding the key: someone is there
     }
 
     int liveliness() const {
@@ -460,7 +469,8 @@ struct NekoCore {
         float sx = 1 + m.press.squash * 0.62f * squash - breath * 0.4f;
         pat(c, sx, sy);
         Mat body = Mat::move(c.x, feet) * Mat::scale(sx * m.scale, sy * m.scale) * Mat::move(-m.anchor.x, -m.anchor.y);
-        bool happy = now < c.happyUntil || excited, shut = c.knead.shut || now - c.blinkAt < kBlink;
+        bool happy = !isPrivate && (now < c.happyUntil || excited);
+        bool shut = isPrivate || c.knead.shut || now - c.blinkAt < kBlink;
         add(b * PER_CAT + DESK, body, 1, b);
         add(b * PER_CAT + (happy ? EYES_HAPPY : shut ? EYES_CLOSED : EYES_OPEN), body, 1, b);
     }
@@ -536,10 +546,19 @@ struct NekoCore {
 };
 
 struct NkScript {
-    struct Keys { double from, to, rate; };
-    struct Pet { double at; int breed; };
-    std::vector<Keys> keys;
-    std::deque<Pet> pets;
+    enum Kind { DOWN, UP, PET, PRIVATE, PUBLIC };
+    struct Event { double at; Kind kind; int what; };
+    std::vector<Event> events;
+    size_t next = 0;
+
+    void type(double from, double rate, const std::string &text) {
+        for (size_t i = 0; i < text.size(); i++) {
+            double at = from + (double(i) + 0.3 * std::sin(double(i) * 2.1)) / rate; // people do not type like a metronome
+            int spot = spotForCharacter(text[i]);
+            events.push_back({at, DOWN, spot});
+            events.push_back({at + std::min(0.07, 0.45 / rate), UP, spot});
+        }
+    }
 };
 
 extern "C" {
@@ -588,13 +607,16 @@ void nk_set_cats(NekoCore *c, int mask) {
         bool on = mask >> b & 1;
         if (on != c->cats[b].on) c->sitDown(b);
         c->cats[b].on = on;
-        c->cats[b].credit = 0;
     }
     c->seat();
 }
 void nk_set_rest_speed(NekoCore *c, double speed) { c->speed = speed; }
 
-int nk_tick(NekoCore *c, double now, int downs, int ups) { return c->tick(now, downs, ups); }
+void nk_key(NekoCore *c, int spot, int down) { c->key(spot, down != 0); }
+void nk_release_keys(NekoCore *c) { c->releaseKeys(); }
+void nk_set_private(NekoCore *c, int on) { c->setPrivate(on != 0); }
+
+int nk_tick(NekoCore *c, double now) { return c->tick(now); }
 int nk_sprites(NekoCore *c, const NkSprite **out) {
     *out = c->sprites.data();
     return int(c->sprites.size());
@@ -674,35 +696,45 @@ NkScript *nk_script(const char *text) {
     std::string line;
     while (std::getline(in, line)) {
         std::istringstream f(line);
-        std::string kind, name;
-        f >> kind;
-        if (kind == "keys") {
-            NkScript::Keys k{};
-            f >> k.from >> k.to >> k.rate;
-            s->keys.push_back(k);
+        std::string kind, words;
+        double from = 0, to = 0, rate = 1;
+        f >> kind >> from;
+        if (kind == "type") {
+            f >> rate;
+            std::getline(f >> std::ws, words);
+            for (auto [name, c] : {std::pair("\\n", '\n'), std::pair("\\b", '\b')})
+                for (size_t i; (i = words.find(name)) != std::string::npos;) words.replace(i, 2, 1, c);
+            s->type(from, rate, words);
+        } else if (kind == "keys") {
+            f >> to >> rate;
+            while (double(words.size()) < (to - from) * rate) words += "the quick brown fox jumps over the lazy dog ";
+            words.resize(size_t((to - from) * rate));
+            s->type(from, rate, words);
+        } else if (kind == "private") {
+            f >> to;
+            s->events.push_back({from, NkScript::PRIVATE, 0});
+            s->events.push_back({to, NkScript::PUBLIC, 0});
         } else if (kind == "pet") {
-            double at = 0;
-            f >> at >> name;
+            f >> words;
             for (int b = 0; b < NK_BREEDS; b++)
-                if (name == kBreed[b]) s->pets.push_back({at, b});
+                if (words == kBreed[b]) s->events.push_back({from, NkScript::PET, b});
         }
     }
+    std::stable_sort(s->events.begin(), s->events.end(), [](auto &a, auto &b) { return a.at < b.at; });
     return s;
 }
-int64_t nk_script_keys(const NkScript *s, double t) {
-    double n = 0;
-    for (auto &k : s->keys) {
-        if (t < k.from) continue;
-        double e = (std::min(t, k.to) - k.from) * k.rate;
-        n += std::floor(std::max(0.0, e + 0.3 * std::sin(e * 2.1))); // people do not type like a metronome
+void nk_script_free(NkScript *s) { delete s; }
+void nk_script_play(NkScript *s, NekoCore *c, double t) {
+    for (; s->next < s->events.size() && s->events[s->next].at <= t; s->next++) {
+        const NkScript::Event &e = s->events[s->next];
+        switch (e.kind) {
+        case NkScript::DOWN: c->key(e.what, true); break;
+        case NkScript::UP: c->key(e.what, false); break;
+        case NkScript::PET: c->pet(e.what); break;
+        case NkScript::PRIVATE: c->setPrivate(true); break;
+        case NkScript::PUBLIC: c->setPrivate(false); break;
+        }
     }
-    return int64_t(n);
-}
-int nk_script_pet(NkScript *s, double t) {
-    if (s->pets.empty() || t < s->pets.front().at) return -1;
-    int b = s->pets.front().breed;
-    s->pets.pop_front();
-    return b;
 }
 
 } // extern "C"

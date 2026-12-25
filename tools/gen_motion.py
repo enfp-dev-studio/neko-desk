@@ -32,7 +32,7 @@ for b in BREEDS:
     cat = m["cats"][b]
     poses = [[p.get("dx", 0), p.get("dy", 0), p.get("scale", 1), p.get("flip", False), p.get("skip", False)]
              for p in (cat.get("poses", {}).get(name, {}) for name in POSES)]
-    out.append("  " + c([cat["scale"], cat["anchor"], cat["weight"], cat["rest"], cat["breath"], cat["shadow"],
+    out.append("  " + c([cat["scale"], cat["anchor"], cat["rest"], cat["breath"], cat["shadow"],
                          [cat["press"][k] for k in PRESS], poses]) + ",")
 out += ["};", "}", ""]
 open(sys.argv[2], "w", encoding="utf-8").write("\n".join(out))

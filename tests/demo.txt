@@ -1,4 +1,4 @@
-keys 1 5 2.5
-keys 5 13 11
-keys 40 43 6
+type 1 4 hello neko
+type 5 11 three cats press the very same keys as you do, one by one, and then they take a little nap\n
+type 40 6 hello again
 pet 45 russian

@@ -1,5 +1,5 @@
 // Neko Desk core: decides what the cats do and where every picture goes.
-// The macOS and Windows apps feed it key counts and pointer positions, then draw the list it returns.
+// The macOS and Windows apps feed it key and pointer positions, then draw the list it returns.
 // Scene units are art pixels, origin top-left, y down.
 #pragma once
 #include <stdint.h>
@@ -34,9 +34,17 @@ NkRect nk_content(const NekoCore *);  // tray and seated cats, without the headr
 void nk_set_cats(NekoCore *, int mask); // bit per breed, at least one
 void nk_set_rest_speed(NekoCore *, double speed);
 
-// `downs` and `ups` are how many times any key went down or up since the last tick. Nothing says which key.
-// Returns NK_STILL, NK_SLOW or NK_LIVELY.
-int nk_tick(NekoCore *, double now, int downs, int ups);
+// Keys. An app turns each key code into a spot on the cats' keyboard at once and forgets the code. The core keeps a
+// spot only while its key is down and never writes, logs or lists what was typed.
+enum { NK_SPOT_NONE = -1, NK_SPOTS = 35 };
+enum { NK_ANSI, NK_ISO, NK_JIS };                    // how the real keyboard is built
+int nk_spot_for_mac(int keycode, int keyboard);      // virtual key code; NK_SPOT_NONE for volume keys and the like
+int nk_spot_for_windows(int scancode, int e0);       // set 1 scan code, with or without the E0 prefix
+void nk_key(NekoCore *, int spot, int down);         // leave out the repeats of a held key
+void nk_release_keys(NekoCore *);                    // after losing track of which keys are down
+void nk_set_private(NekoCore *, int on);             // a password is being typed: eyes shut, no key moves
+
+int nk_tick(NekoCore *, double now); // returns NK_STILL, NK_SLOW or NK_LIVELY
 int nk_sprites(NekoCore *, const NkSprite **out);
 
 // Pointer, in scene units.
@@ -58,11 +66,15 @@ void nk_pose_for_card(NekoCore *);
 // Nearest place for a w*h box that is fully on one of the screens.
 void nk_keep_on_screen(double *x, double *y, double w, double h, const NkRect *screens, int count);
 
-// Scripted input for tests and filming. Lines: "keys <from s> <to s> <per second>" or "pet <at s> <breed>".
+// Scripted input for tests and filming. Lines:
+//   type <at s> <per second> <text>    \n is enter, \b is backspace
+//   keys <from s> <to s> <per second>  any words
+//   private <from s> <to s>            a password field
+//   pet <at s> <breed>
 typedef struct NkScript NkScript;
 NkScript *nk_script(const char *text);
-int64_t nk_script_keys(const NkScript *, double t); // presses up to t
-int nk_script_pet(NkScript *, double t);            // breed to pet now, or -1
+void nk_script_free(NkScript *);
+void nk_script_play(NkScript *, NekoCore *, double t); // everything up to t
 
 // Words shown by the apps, UTF-8.
 enum { NK_KO, NK_EN, NK_JA, NK_LANGUAGES };
@@ -72,7 +84,8 @@ enum {
     NK_T_UPDATES, NK_T_ABOUT, NK_T_QUIT, NK_T_CARD_TITLE, NK_T_CARD_UNIT, NK_T_CARD_FOOT, NK_T_CARD_QR,
     NK_T_SAVE, NK_T_COPY, NK_T_COPIED, NK_T_PHONE_TITLE, NK_T_PHONE_BODY, NK_T_PHONE_OPEN, NK_T_ABOUT_TAGLINE,
     NK_T_VERSION, NK_T_ABOUT_PRIVACY, NK_T_ABOUT_ART, NK_T_ABOUT_SOURCE, NK_T_HELLO_TITLE, NK_T_HELLO_BODY,
-    NK_T_HELLO_OK, NK_T_CLOSE, NK_TEXTS
+    NK_T_HELLO_OK, NK_T_CLOSE, NK_T_ASK_TITLE, NK_T_ASK_BODY, NK_T_ALLOW, NK_T_LATER, NK_T_SETTINGS_TITLE,
+    NK_T_SETTINGS_BODY, NK_T_OPEN_SETTINGS, NK_T_REOPEN, NK_T_ALLOW_MENU, NK_T_PRIVATE_NOW, NK_TEXTS
 };
 int nk_language(const char *code); // "ko-KR" -> NK_KO; anything unknown is English
 const char *nk_text(int language, int text);

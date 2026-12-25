@@ -3,8 +3,8 @@
 Three cats sit behind a keyboard on the desktop and knead along with your typing. Native macOS app, C++ core.
 
 ## Layout
-- `core/` C++17, no platform code. Decides everything the cats do and returns a list of pictures with matrices.
-- `mac/` AppKit: window, key counter, drawing, menu, settings.
+- `core/` C++17, no platform code. Decides everything the cats do and returns a list of pictures with matrices. `keys.cpp` maps key codes to places on the cats' keyboard.
+- `mac/` AppKit: window, key listening, drawing, menu, settings.
 - `assets/` artwork and sounds. `motion.json` holds every position and timing; the build turns it into `build/motion_data.h`.
 - `tests/` core checks and the real-input run used by GitHub Actions.
 
@@ -14,7 +14,9 @@ Three cats sit behind a keyboard on the desktop and knead along with your typing
 - `"build/Neko Desk.app/Contents/MacOS/NekoDesk" --script tests/demo.txt --speed 20 --lang en -greeted YES` runs without a keyboard
 
 ## Rules
-- Only count key presses. Never read, log or store which key it was, and never ask for input permission.
+- A key code becomes a place on the cats' keyboard the moment it arrives and is then forgotten. Never log, store, send or list what was typed. Only the number of presses per day is saved.
+- Listen to keys only through the system's official way, with permission: on macOS a listen-only event tap and Input Monitoring. No workarounds.
+- While a password field has the keyboard, the cats close their eyes and no key moves.
 - The app makes no network connections. Menu items may open the browser.
 - Behaviour goes in `core/` so every platform gets it. Words go in `core/neko_text.cpp`, in Korean, English and Japanese.
 - Leave `LICENSE` untouched. New artwork or sounds need a line in `assets/LICENSE-ART.md` or `assets/sounds/SOURCES.md`.
