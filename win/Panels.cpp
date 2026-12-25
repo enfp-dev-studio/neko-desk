@@ -48,7 +48,7 @@ public:
         LONG left = above ? at.x - w / 2 : (work.left + work.right - w) / 2, top = above ? at.y - h - 12 : (work.top + work.bottom - h) / 2;
         left = std::max(work.left, std::min(left, work.right - w));
         top = std::max(work.top, std::min(top, work.bottom - h));
-        SetWindowPos(window, above ? HWND_TOPMOST : nullptr, left, top, 0, 0, SWP_NOSIZE | SWP_SHOWWINDOW);
+        SetWindowPos(window, HWND_TOPMOST, left, top, 0, 0, SWP_NOSIZE | SWP_SHOWWINDOW); // the cats must not sit on our own buttons
         SetForegroundWindow(window);
         SetFocus(GetDlgItem(window, mainButton()));
     }

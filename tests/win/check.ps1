@@ -17,6 +17,7 @@ public static class Win {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string type, string title);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect r);
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point p);
+    [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr window, uint which);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
@@ -166,6 +167,10 @@ foreach ($lang in 'ko', 'en', 'ja') {
         Shot "$lang-$($item[1])"
         $panel = Find 'NekoDeskPanel'
         Check "$lang $($item[1]) opens" ($panel -ne 0) $panel
+        $p = [Win+Rect]::new(); [void][Win]::GetWindowRect($panel, [ref]$p)
+        $x = [int]([Math]::Max($p.Left, $r.Left) + [Math]::Min($p.Right, $r.Right)) / 2; $y = $catY + 20 # where both of them are
+        $top = [Win]::GetAncestor([Win]::WindowFromPoint([Win+Point]@{ X = $x; Y = $y }), 2)
+        Check "$lang $($item[1]) is above the cats" ($top -eq $panel) $top
         [void][Win]::PostMessage($panel, 0x10, 0, 0); Wait 0.3
         if ($item[1] -ne 'about') { Click $catX $catY -Right }
     }
