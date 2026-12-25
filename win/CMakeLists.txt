@@ -23,7 +23,7 @@ string(REPLACE "." "," VERSION_COMMAS "${PROJECT_VERSION}")
 configure_file(app.rc.in app.rc @ONLY)
 
 add_executable(NekoDesk WIN32 main.cpp Cats.cpp Panels.cpp Password.cpp Pictures.cpp Settings.cpp Sounds.cpp
-    ../core/neko.cpp ../core/keys.cpp ../core/neko_text.cpp "${MOTION}" "${CMAKE_CURRENT_BINARY_DIR}/app.rc")
+    ../core/neko.cpp ../core/keys.cpp ../core/neko_text.cpp ../core/shapes.cpp "${MOTION}" "${CMAKE_CURRENT_BINARY_DIR}/app.rc")
 set_target_properties(NekoDesk PROPERTIES OUTPUT_NAME "Neko Desk")
 target_include_directories(NekoDesk PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_definitions(NekoDesk PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00 NK_VERSION=L"${PROJECT_VERSION}")

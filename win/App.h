@@ -53,6 +53,7 @@ void setOpenAtLogin(bool on);
 struct Pictures {
     ComPtr<IWICImagingFactory> wic;
     ComPtr<ID2D1Factory> d2d;
+    ComPtr<ID2D1StrokeStyle> round; // line ends and joins
 
     Pictures();
     void describe(NekoCore *core);

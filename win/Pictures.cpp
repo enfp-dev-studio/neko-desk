@@ -10,6 +10,8 @@ Pictures *pictures;
 Pictures::Pictures() {
     check(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic)), L"WIC");
     check(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.GetAddressOf()), L"Direct2D");
+    check(d2d->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
+                                                             D2D1_LINE_JOIN_ROUND), nullptr, 0, &round), L"Direct2D");
 }
 
 ComPtr<IWICBitmapSource> Pictures::load(const std::string &path) {
@@ -85,11 +87,36 @@ void Painter::connect() {
     }
 }
 
+static void drawCurve(ID2D1RenderTarget *target, const NkSprite &s) {
+    static_assert(sizeof(NkPoint) == sizeof(D2D1_POINT_2F), "points go straight to Direct2D");
+    ComPtr<ID2D1PathGeometry> shape;
+    ComPtr<ID2D1GeometrySink> sink;
+    ComPtr<ID2D1SolidColorBrush> paint;
+    check(pictures->d2d->CreatePathGeometry(&shape), L"Direct2D");
+    check(shape->Open(&sink), L"Direct2D");
+    auto *points = reinterpret_cast<const D2D1_POINT_2F *>(s.points);
+    bool fill = s.image == NK_FILL; // even-odd is what a sink starts with
+    for (int part = 0, from = 0; part < s.paths; from = s.ends[part++]) {
+        sink->BeginFigure(points[from], fill ? D2D1_FIGURE_BEGIN_FILLED : D2D1_FIGURE_BEGIN_HOLLOW);
+        sink->AddLines(points + from + 1, UINT32(s.ends[part] - from - 1));
+        sink->EndFigure(fill ? D2D1_FIGURE_END_CLOSED : D2D1_FIGURE_END_OPEN);
+    }
+    check(sink->Close(), L"Direct2D");
+    check(target->CreateSolidColorBrush(D2D1::ColorF(s.color, s.alpha), &paint), L"Direct2D");
+    if (fill) target->FillGeometry(shape.Get(), paint.Get());
+    else target->DrawGeometry(shape.Get(), paint.Get(), s.width, pictures->round.Get());
+}
+
 void drawSprites(ID2D1RenderTarget *target, NekoCore *core, const std::vector<ComPtr<ID2D1Bitmap>> &bitmaps, float k,
                  const D2D1_MATRIX_3X2_F &place) {
     const NkSprite *list;
     for (int i = 0, n = nk_sprites(core, &list); i < n; i++) {
         const NkSprite &s = list[i];
+        if (s.image < 0) {
+            target->SetTransform(place);
+            drawCurve(target, s);
+            continue;
+        }
         ID2D1Bitmap *bitmap = bitmaps[size_t(s.image)].Get();
         D2D1_SIZE_F size = bitmap->GetSize();
         target->SetTransform(D2D1::Matrix3x2F(s.a, s.b, s.c, s.d, s.tx, s.ty) *
@@ -174,8 +201,10 @@ ComPtr<IWICBitmap> Pictures::card(int64_t count) {
     nk_pose_for_card(core);
     std::vector<ComPtr<ID2D1Bitmap>> bitmaps{size_t(nk_image_count())};
     const NkSprite *list;
-    for (int i = 0, n = nk_sprites(core, &list); i < n; i++)
-        check(ctx->CreateBitmapFromWicBitmap(load(nk_image_path(list[i].image)).Get(), nullptr, &bitmaps[size_t(list[i].image)]), L"Direct2D");
+    for (int i = 0, n = nk_sprites(core, &list); i < n; i++) {
+        int image = list[i].image;
+        if (image >= 0) check(ctx->CreateBitmapFromWicBitmap(load(nk_image_path(image)).Get(), nullptr, &bitmaps[size_t(image)]), L"Direct2D");
+    }
     NkRect content = nk_content(core);
     float k = float(980 / content.w);
     drawSprites(ctx.Get(), core, bitmaps, 1, D2D1::Matrix3x2F::Scale(k, k) *

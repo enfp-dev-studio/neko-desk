@@ -114,7 +114,7 @@ final class Stage {
         }
         let backing = NSScreen.screens.first { $0.frame.contains(place) }?.backingScaleFactor ?? window.backingScaleFactor
         pictures.scale(to: scale * backing)
-        window.scene.reset(pointsPerPixel: scale)
+        window.scene.reset(points: scale, pixels: scale * backing)
         moveWindow()
         window.scene.show(sprites(of: core), pictures)
     }

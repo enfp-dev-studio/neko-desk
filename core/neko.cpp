@@ -1,5 +1,6 @@
 #include "neko.h"
 #include "keys.h"
+#include "shapes.h"
 
 #include <algorithm>
 #include <array>
@@ -155,6 +156,8 @@ struct NekoCore {
     std::vector<Particle> fx;
     std::vector<NkSprite> sprites;
     std::vector<int> owner; // per sprite: breed, keyboard or none
+    std::vector<NkPoint> points; // of every curve among the sprites
+    std::vector<int> ends;
     std::deque<int> sounds;
     std::deque<double> recent; // presses in the last five seconds
     double now = 0, idle = 0, speed = 1, nextHabit = 0;
@@ -484,8 +487,29 @@ struct NekoCore {
     // ── Drawing ──
     void add(int image, const Mat &m, float alpha, int who, float rows = 1e9f) {
         rows = std::min(rows, float(images[size_t(image)].h));
-        sprites.push_back({image, rows, m.a, m.b, m.c, m.d, m.tx, m.ty, alpha});
+        sprites.push_back({image, rows, m.a, m.b, m.c, m.d, m.tx, m.ty, alpha, nullptr, nullptr, 0, 0, 0});
         owner.push_back(who);
+    }
+    void addCurve(int kind, const std::vector<std::vector<Pt>> &paths, uint32_t color, float width, int who, float alpha = 1) {
+        size_t from = points.size();
+        for (const auto &path : paths) {
+            points.insert(points.end(), path.begin(), path.end());
+            ends.push_back(int(points.size() - from));
+        }
+        sprites.push_back({kind, 0, 1, 0, 0, 1, 0, 0, alpha, nullptr, nullptr, int(paths.size()), width, color});
+        owner.push_back(who);
+    }
+    // The lists have stopped growing: now the sprites can point into them.
+    void placeCurves() {
+        const NkPoint *point = points.data();
+        const int *end = ends.data();
+        for (NkSprite &s : sprites) {
+            if (s.image >= 0 || !s.paths) continue;
+            s.points = point;
+            s.ends = end;
+            point += end[s.paths - 1];
+            end += s.paths;
+        }
     }
 
     // A pat makes the cat dip for a moment.
@@ -535,6 +559,8 @@ struct NekoCore {
     void draw() {
         sprites.clear();
         owner.clear();
+        points.clear();
+        ends.clear();
         int n = 0;
         float dip = 0, depth[NK_BREEDS] = {}, squash[NK_BREEDS] = {};
         for (int b = 0; b < NK_BREEDS; b++) {
@@ -578,6 +604,7 @@ struct NekoCore {
                 Mat::move(p.x, p.y - kFxRise * easeOut(t / 1.1f)) * Mat::scale(s, s) * Mat::move(-im.w / 2.f, -im.h / 2.f),
                 1 - clamp01((t - 0.4f) / 1.1f), NK_HIT_NONE);
         }
+        placeCurves();
     }
 };
 
@@ -663,10 +690,31 @@ int nk_sprites(NekoCore *c, const NkSprite **out) {
     return int(c->sprites.size());
 }
 
+static bool onCurve(const NkSprite &s, float x, float y) {
+    bool inside = false;
+    for (int part = 0, i = 0; part < s.paths; part++) {
+        int first = i, last = s.ends[part] - 1;
+        for (; i <= last; i++) {
+            NkPoint a = s.points[i], b = s.points[i < last ? i + 1 : first];
+            if (s.image == NK_FILL) {
+                if ((a.y > y) != (b.y > y) && x < a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x)) inside = !inside;
+            } else if (i < last) {
+                float dx = b.x - a.x, dy = b.y - a.y, length2 = dx * dx + dy * dy;
+                float t = length2 > 0 ? clamp01(((x - a.x) * dx + (y - a.y) * dy) / length2) : 0;
+                if (std::hypot(x - a.x - dx * t, y - a.y - dy * t) <= s.width / 2) return true;
+            }
+        }
+    }
+    return inside;
+}
 int nk_hit(const NekoCore *c, double x, double y) {
     for (size_t i = c->sprites.size(); i-- > 0;) {
         if (c->owner[i] == NK_HIT_NONE) continue;
         const NkSprite &s = c->sprites[i];
+        if (s.image < 0) {
+            if (onCurve(s, float(x), float(y))) return c->owner[i];
+            continue;
+        }
         const Image &im = c->images[size_t(s.image)];
         double det = double(s.a) * s.d - double(s.b) * s.c, px = x - s.tx, py = y - s.ty;
         double u = (s.d * px - s.c * py) / det, v = (s.a * py - s.b * px) / det;

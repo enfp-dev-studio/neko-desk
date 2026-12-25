@@ -55,6 +55,31 @@ func sprites(of core: OpaquePointer) -> UnsafeBufferPointer<NkSprite> {
 }
 
 extension NkSprite {
+    var isCurve: Bool { image < 0 }
+
+    /// Draws a curve where one unit is a scene unit and y points down.
+    func drawCurve(in ctx: CGContext) {
+        let rgb = [16, 8, 0].map { CGFloat(color >> $0 & 0xFF) / 255 }
+        let paint = CGColor(srgbRed: rgb[0], green: rgb[1], blue: rgb[2], alpha: CGFloat(alpha))
+        var from = 0
+        for part in 0..<Int(paths) {
+            let end = Int(ends[part])
+            ctx.addLines(between: (from..<end).map { CGPoint(x: CGFloat(points[$0].x), y: CGFloat(points[$0].y)) })
+            if image == NK_FILL { ctx.closePath() }
+            from = end
+        }
+        if image == NK_FILL {
+            ctx.setFillColor(paint)
+            ctx.fillPath(using: .evenOdd)
+        } else {
+            ctx.setStrokeColor(paint)
+            ctx.setLineWidth(CGFloat(width))
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+            ctx.strokePath()
+        }
+    }
+
     var transform: CGAffineTransform {
         CGAffineTransform(a: CGFloat(a), b: CGFloat(b), c: CGFloat(c), d: CGFloat(d), tx: CGFloat(tx), ty: CGFloat(ty))
     }

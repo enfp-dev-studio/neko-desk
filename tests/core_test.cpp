@@ -1,7 +1,9 @@
 // Plain checks of the rules the cats follow. Build and run: ./tests/run.sh
 #include "../core/keys.h"
+#include "../core/shapes.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -277,6 +279,41 @@ static void everyKeyHasItsPlace() {
     CHECK(kPlaces[AT_BACK].column + kPlaces[AT_BACK].width == kColumns && kPlaces[AT_ENTER].column + kPlaces[AT_ENTER].width == kColumns);
     CHECK(kPlaces[AT_SHIFT_R].column + kPlaces[AT_SHIFT_R].width == kColumns && kPlaces[AT_PAW_R].column + kPlaces[AT_PAW_R].width == kColumns);
 }
+static float areaOf(const std::vector<Pt> &loop) {
+    float twice = 0;
+    for (size_t i = 0; i < loop.size(); i++) {
+        Pt a = loop[i], b = loop[(i + 1) % loop.size()];
+        twice += a.x * b.y - b.x * a.y;
+    }
+    return std::fabs(twice) / 2;
+}
+static void outlinesFollowTheShapes() {
+    Field ball({{{101, 57}, 40}, {{101, 57}, 40}});
+    auto loops = ball.outline(0);
+    CHECK(loops.size() == 1 && std::fabs(areaOf(loops[0]) - 5026) < 30);
+    for (Pt p : loops[0]) CHECK(std::fabs(std::hypot(p.x - 101, p.y - 57) - 40) < 0.4f);
+    auto around = ball.outline(3.8f)[0];
+    for (Pt p : around) CHECK(std::fabs(std::hypot(p.x - 101, p.y - 57) - 43.8f) < 0.4f); // evenly thick all round
+
+    Field ring({{{0, 0}, 20}, {{120, 0}, 20}}); // four tubes around a gap
+    ring.blend(Field({{{120, 0}, 20}, {{120, 120}, 20}}), 6);
+    ring.blend(Field({{{120, 120}, 20}, {{0, 120}, 20}}), 6);
+    ring.blend(Field({{{0, 120}, 20}, {{0, 0}, 20}}), 6);
+    CHECK(ring.outline(0).size() == 2 && ring.at({0, 60}) < -19 && ring.at({60, 60}) > 10 && ring.at({500, 60}) == Field::kFar);
+    for (auto &loop : ring.outline(0))
+        for (size_t i = 0; i < loop.size(); i++) { // no gaps, no jumps
+            Pt a = loop[i], b = loop[(i + 1) % loop.size()];
+            CHECK(std::hypot(a.x - b.x, a.y - b.y) < Field::kStep * 1.5f);
+        }
+
+    Field stripe({{{101, 0}, 8}, {{101, 100}, 8}});
+    stripe.within(ball, 5);
+    auto cut = stripe.outline(0)[0];
+    for (Pt p : cut) CHECK(ball.at(p) < -4);
+
+    auto line = spline({{0, 0}, {50, 80}, {100, 0}}, 8);
+    CHECK(line.size() == 17 && line[8].x == 50 && line[8].y == 80 && line[16].x == 100);
+}
 static void scriptsType() {
     NkScript *s = nk_script("type 1 5 Hi\\n\nkeys 3 5 5\nprivate 6 7\ntype 6.2 5 secret\npet 9 ragdoll\n");
     Desk d;
@@ -317,6 +354,7 @@ int main() {
     choosesCats();
     newDayStartsFromZero();
     staysOnScreen();
+    outlinesFollowTheShapes();
     scriptsType();
     hasEveryWord();
     std::printf(failures ? "%d failed\n" : "all passed\n", failures);

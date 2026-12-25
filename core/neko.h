@@ -15,8 +15,23 @@ enum { NK_STILL, NK_SLOW, NK_LIVELY };           // how often the scene needs re
 
 typedef struct { double x, y, w, h; } NkRect;
 
-// Draws the top `rows` pixel rows of a picture through the matrix [a c tx; b d ty] (picture px -> scene px).
-typedef struct { int image; float rows, a, b, c, d, tx, ty, alpha; } NkSprite;
+typedef struct { float x, y; } NkPoint;
+enum { NK_FILL = -1, NK_LINE = -2 };
+
+// One thing to draw, over everything before it.
+// A picture: its top `rows` pixel rows through the matrix [a c tx; b d ty] (picture px -> scene px).
+// NK_FILL or NK_LINE in place of a picture: a curve given as points in scene units, close enough together to join with
+// straight pieces. It has `paths` parts, part i ending before points[ends[i]]. A fill closes every part and leaves holes
+// where they overlap (even-odd); a line has round ends and joins.
+typedef struct {
+    int image;
+    float rows, a, b, c, d, tx, ty, alpha;
+    const NkPoint *points;
+    const int *ends;
+    int paths;
+    float width;    // of a line
+    uint32_t color; // 0xRRGGBB
+} NkSprite;
 
 NekoCore *nk_create(uint32_t seed);
 void nk_destroy(NekoCore *);
