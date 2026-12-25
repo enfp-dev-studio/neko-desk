@@ -48,7 +48,7 @@ final class Hello: NSObject, NSPopoverDelegate {
         content.view = stack
         content.preferredContentSize = stack.fittingSize
         popover.contentViewController = content
-        popover.positioningRect = stage.contentInView // a new size would leave it hanging in the air
+        if popover.isShown { popover.positioningRect = stage.contentInView } // a new size would leave it hanging in the air
     }
     private func button(_ name: Int, _ action: Selector, main: Bool = false) -> NSButton {
         let button = NSButton(title: text(name), target: self, action: action)
