@@ -1,6 +1,6 @@
 // Drives the running app with real key presses and clicks and measures what appears on screen.
 // Needs permission to post events and to record the screen (GitHub's macOS runners have both).
-// Usage: drive <result.json>
+// Usage: drive <result.json>, or drive --on-screen to check only that the cats are inside a screen
 import AppKit
 import CoreMedia
 import ScreenCaptureKit
@@ -214,6 +214,13 @@ func smoothness(_ frames: [Double], seconds: Double) -> [String: Any] {
     NSRunningApplication.runningApplications(withBundleIdentifier: "com.enfpdev.nekodesk").first?.terminate()
     await wait(1.5)
     check("kneads counted (typed \(sent), held key adds 3)", setting("dayCount") == Double(sent + 3), Int(setting("dayCount") ?? -1))
+}
+
+if CommandLine.arguments[1] == "--on-screen" {
+    let screens = NSScreen.screens.map(\.frame), frame = cats()?.frame ?? .zero
+    let content = CGRect(x: frame.minX, y: frame.midY, width: frame.width, height: frame.height / 2)
+    print("cats at \(frame), screens \(screens)")
+    exit(screens.contains { $0.insetBy(dx: -12, dy: -12).contains(content) } ? 0 : 1)
 }
 
 Task { @MainActor in
