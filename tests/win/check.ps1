@@ -74,6 +74,14 @@ public sealed class Watch : IDisposable {
         Win.Press(scan, false);
         return at;
     }
+    /// The same for a window that changes colour at once: what the screen and the looking take by themselves.
+    public double Floor(Action change) {
+        Changed();
+        var clock = Stopwatch.StartNew();
+        change();
+        while (clock.ElapsedMilliseconds < 300) if (Changed()) return clock.Elapsed.TotalMilliseconds;
+        return -1;
+    }
     /// Types for some seconds and tells when the screen changed, in milliseconds.
     public double[] Typing(int[] scans, double perSecond, double seconds) {
         var clock = Stopwatch.StartNew();
@@ -178,6 +186,12 @@ $sent = $all.Count + $more.Count
 Strike (@(0x10, 0x31, 0x26, 0x1E) * 30) 15; $sent += 120
 
 # How soon the keys on the screen answer, and how often the picture changes while typing.
+function Middle($times) { $sorted = @($times | Sort-Object); $sorted[[int]([Math]::Floor($sorted.Count / 2))] }
+$blink = [System.Windows.Forms.Form]@{ FormBorderStyle = 'None'; StartPosition = 'Manual'; Left = 500; Top = 300; Width = 300; Height = 60; TopMost = $true; ShowInTaskbar = $false }
+$blink.Show(); $form.Activate(); $plain.Select(); Wait 0.5
+$look = [Watch]::new(500, 300, 300, 60)
+$floor = Middle (1..20 | ForEach-Object { $look.Floor({ $blink.BackColor = $_ % 2 ? 'White' : 'Black'; $blink.Update() }); Wait 0.05 })
+$look.Dispose(); $blink.Close(); $form.Activate(); $plain.Select(); Wait 0.3
 $r = CatsAt
 $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
 $watch = [Watch]::new($r.Left, $r.Top + [int]($h * 0.78), $w, [int]($h * 0.16))
@@ -186,7 +200,7 @@ $delays = foreach ($scan in @(0x10, 0x31, 0x26, 0x1E) * 5) { $watch.Answer($scan
 $sent += 20
 $answered = @($delays | Where-Object { $_ -ge 0 } | Sort-Object)
 Check 'presses answered' ($answered.Count -eq 20) "$($answered.Count) of 20"
-if ($answered) { Check 'delay ms (median, worst)' ($answered[[int]($answered.Count / 2)] -le 50) "$([int]$answered[[int]($answered.Count / 2)]), $([int]$answered[-1])" }
+if ($answered) { $median = Middle $answered; Check 'delay ms (median, worst, of which the screen itself)' ($median - $floor -le 33.4) "$([int]$median), $([int]$answered[-1]), $([int]$floor)" }
 foreach ($rate in 1, 5, 15) {
     $changes = $watch.Typing(@(0x10, 0x31, 0x26, 0x1E), $rate, 5); $sent += $watch.Sent
     $gap = 0; for ($i = 1; $i -lt $changes.Count; $i++) { $gap = [Math]::Max($gap, $changes[$i] - $changes[$i - 1]) }
