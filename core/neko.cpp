@@ -20,7 +20,7 @@ constexpr const char *kPoseFile[POSES] = {"desk/body", "yawn", "groom", "groom2"
                                           "scared", "startle_air"};
 struct PoseFit { float dx, dy, scale; bool flip, skip; };
 struct Press { float downS[2], holdS[2], spring[2], damping, depth, squash, dip; }; // pairs: unhurried, fast
-struct CatMotion { float scale; Vec anchor; float weight, rest, breath[2]; Press press; PoseFit poses[POSES - 1]; };
+struct CatMotion { float scale; Vec anchor; float weight, rest, breath[2]; Vec shadow; Press press; PoseFit poses[POSES - 1]; };
 
 #include "motion_data.h"
 
@@ -29,7 +29,7 @@ constexpr float kPi = 3.14159265f;
 constexpr float kPadPx = 16; // clear margin under every full-body picture
 
 // ── Pictures ──
-enum Part { EYES_OPEN = POSES, EYES_CLOSED, EYES_HAPPY, KEYCAP, PER_CAT };
+enum Part { EYES_OPEN = POSES, EYES_CLOSED, EYES_HAPPY, KEYCAP, SHADOW, PER_CAT };
 enum { TRAY_BACK = PER_CAT * NK_BREEDS, TRAY_FRONT = TRAY_BACK + NK_BREEDS, HEART = TRAY_FRONT + NK_BREEDS, SPARKLE, IMAGES };
 
 const std::array<std::string, IMAGES> &imagePaths() {
@@ -41,6 +41,7 @@ const std::array<std::string, IMAGES> &imagePaths() {
             for (int i = 0; i < POSES; i++) p[b * PER_CAT + i] = dir + kPoseFile[i] + ".png";
             for (int i = 0; i < 3; i++) p[b * PER_CAT + EYES_OPEN + i] = dir + "desk/eyes_" + eyes[i] + ".png";
             p[b * PER_CAT + KEYCAP] = std::string("keyboard/cap_") + kBreed[b] + ".png";
+            p[b * PER_CAT + SHADOW] = dir + "desk/shadow.png";
             p[TRAY_BACK + b] = "keyboard/tray_back_" + std::to_string(b + 1) + ".png";
             p[TRAY_FRONT + b] = "keyboard/tray_front_" + std::to_string(b + 1) + ".png";
         }
@@ -100,13 +101,13 @@ Body bodyAt(Move move, float t, float dur, float amp) {
 struct Step { Pose pose; float dur; Move move; float amp; };
 constexpr float kForever = 1e9f;
 
-/// One knead: the whole cat pushes its keycap down and both come back up together.
+// One knead: the whole cat pushes its keycap down and both come back up together.
 struct Knead {
     double at = -10;
     float dn = 0.05f, hold = 0, spring = 30; // chosen by how soon it follows the last one
     float depth0 = 0, squash0 = 0;           // where the last one had got to
-    bool rapid = false;                      // pressed again within 0.12 s: stays most of the way down
-    double shutAt = -10, openAt = -10;       // eyes
+    bool rapid = false;                      // pressed again at once: stays most of the way down
+    double shutAt = -10;                     // eyes
     bool shut = false;
 };
 
@@ -189,8 +190,10 @@ struct NekoCore {
     void goToSleep(int b) {
         cats[b].asleep = true;
         cats[b].purrUntil = now + 25;
-        play(b, {{YAWN, 1.5f, STRETCH_UP, 0.05f}, {LOAF, 0.4f, MELT, 0.1f}, {LOAF, 2.2f, BREATHE, 0.03f},
-                 {SLEEP, 0.45f, MELT, 0.1f}, {SLEEP, kForever, BREATHE, 0.03f}});
+        std::vector<Step> steps = {{YAWN, 1.5f, STRETCH_UP, 0.05f}};
+        if (!fit(b, LOAF).skip) steps.insert(steps.end(), {{LOAF, 0.4f, MELT, 0.1f}, {LOAF, 2.2f, BREATHE, 0.03f}});
+        steps.insert(steps.end(), {{SLEEP, 0.45f, MELT, 0.1f}, {SLEEP, kForever, BREATHE, 0.03f}});
+        play(b, std::move(steps));
     }
 
     void wake(int b) {
@@ -200,7 +203,7 @@ struct NekoCore {
         c.waking = true;
         c.purrUntil = now;
         if (c.startled) play(b, {{STARTLE_AIR, 0.42f, HOP, 70}});
-        else play(b, {{LOAF, 0.2f, STRETCH_UP, 0.12f}});
+        else play(b, {{fit(b, LOAF).skip ? SLEEP : LOAF, 0.2f, STRETCH_UP, 0.12f}});
     }
 
     void habit(int b) {
@@ -223,9 +226,9 @@ struct NekoCore {
         float end = 1 - smooth((t - 0.29f) / 0.11f); // still again within 0.4 s
         if (end <= 0) { depth = squash = 0; return; }
         if (k.rapid && t >= k.dn) {
-            // Only a third of the way up while the presses keep coming, then the rest.
-            constexpr float kWait = 0.13f, kUp = 0.3f;
-            float v = t < kWait ? 1 - kUp * smooth((t - k.dn) / (0.1f - k.dn)) : (1 - kUp) * springBack(t - kWait, k.spring, z);
+            // Only a little way up while the presses keep coming, then the rest.
+            constexpr float wait = motion::rapidWaitS, rise = motion::rapidRise;
+            float v = t < wait ? 1 - rise * smooth((t - k.dn) / (wait - k.dn)) : (1 - rise) * springBack(t - wait, k.spring, z);
             depth = squash = v * end;
             return;
         }
@@ -245,12 +248,12 @@ struct NekoCore {
         const Press &m = motion::cats[b].press;
         float gap = float(now - k.at), hurry = clamp01((0.3f - gap) / 0.2f);
         kneadAt(b, k.depth0, k.squash0);
-        k.rapid = gap < 0.12f;
+        k.rapid = gap < motion::rapidWithinS;
         k.dn = mix(m.downS[0], m.downS[1], hurry);
         k.hold = mix(m.holdS[0], m.holdS[1], hurry);
         k.spring = mix(m.spring[0], m.spring[1], hurry);
         k.at = now;
-        if (!k.shut && now - k.openAt > 0.2) { // squeezes its eyes, but not in a flicker
+        if (!k.shut && gap >= motion::shutGapS) { // squeezes its eyes; keeps them open through steady typing
             k.shut = true;
             k.shutAt = now - c.blinkAt < kBlink ? c.blinkAt : now;
         }
@@ -259,9 +262,8 @@ struct NekoCore {
         Knead &k = cats[b].knead;
         float depth, squash;
         kneadAt(b, depth, squash);
-        if (k.shut && (now - k.shutAt >= 0.25 || (now - k.at > k.dn && depth < 0.5f))) {
+        if (k.shut && (now - k.shutAt >= motion::maxShutS || (now - k.at > k.dn && depth < 0.5f))) {
             k.shut = false;
-            k.openAt = now;
         }
     }
 
@@ -508,6 +510,17 @@ struct NekoCore {
         for (int b = 0; b < NK_BREEDS; b++) {
             if (!cats[b].on) continue;
             float feet = motion::seatY + depth[b] * motion::cats[b].press.depth + dip;
+            const Image &shade = images[size_t(b * PER_CAT + SHADOW)];
+            Vec under = motion::cats[b].shadow;
+            float high = 0; // smaller while the cat is in the air
+            if (!cats[b].steps.empty()) {
+                const Step &s = cats[b].steps[0];
+                high = clamp01(bodyAt(s.move, float(now - cats[b].stepAt), s.dur, s.amp).y / 70);
+            }
+            add(b * PER_CAT + SHADOW,
+                Mat::move(cats[b].x + under.x, feet + under.y) * Mat::scale(1 - 0.3f * high, 1) *
+                    Mat::move(-float(shade.w) / 2, -float(shade.h) / 2),
+                1, NK_HIT_NONE);
             if (cats[b].steps.empty()) drawSitting(b, feet, squash[b]);
             else drawPose(b, feet);
         }

@@ -30,6 +30,9 @@ for size in 16 32 128 256 512; do
     sips -z $size $size assets/icon/app-1024.png --out build/AppIcon.iconset/icon_${size}x$size.png > /dev/null
     sips -z $((size * 2)) $((size * 2)) assets/icon/app-1024.png --out "build/AppIcon.iconset/icon_${size}x$size@2x.png" > /dev/null
 done
+cp assets/icon/app-16.png build/AppIcon.iconset/icon_16x16.png # drawn for these sizes: just the face
+cp assets/icon/app-32.png build/AppIcon.iconset/icon_16x16@2x.png
+cp assets/icon/app-32.png build/AppIcon.iconset/icon_32x32.png
 iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
 cp -R assets LICENSE "$APP/Contents/Resources/"
 for lang in ko en ja; do mkdir -p "$APP/Contents/Resources/$lang.lproj"; done

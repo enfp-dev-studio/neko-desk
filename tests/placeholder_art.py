@@ -29,8 +29,9 @@ for cat, colour in {"cheese": "#ffd966", "russian": "#ffbec9", "ragdoll": "#a0d9
     picture(f"cats/{cat}/desk/body.png", body.size, base=body)
     for eyes in ["open", "closed", "happy"]:
         picture(f"cats/{cat}/desk/eyes_{eyes}.png", body.size)
+    picture(f"cats/{cat}/desk/shadow.png", (200, 40))
     picture(f"keyboard/cap_{cat}.png", (388, 280), box((388, 280), colour))
-    cats[cat] = {"anchor": [body.width / 2, body.height - 16], "scale": SCALE[cat], "rest": 0.975, "breath": [3.5, 0],
+    cats[cat] = {"anchor": [body.width / 2, body.height - 16], "scale": SCALE[cat], "rest": 0.975, "breath": [3.5, 0], "shadow": [0, 0],
                  "weight": {"cheese": 5, "russian": 3, "ragdoll": 2}[cat],
                  "press": dict(zip(["down_s", "hold_s", "spring", "damping", "depth", "squash", "dip"], PRESS[cat]))}
 trays = []
@@ -41,9 +42,10 @@ for n in [1, 2, 3]:
             lambda d: d.rounded_rectangle((4, 148, size[0] - 5, size[1] - 5), 30, fill="#9286ce", outline="black", width=8))
     trays.append([680 - size[0] / 2, 530])
 
-for name, side in [("app-1024", 1024), ("tray-template", 18), ("tray-template@2x", 36)]:
+for name, side in [("app-1024", 1024), ("app-16", 16), ("app-32", 32), ("tray-template", 18), ("tray-template@2x", 36)]:
     picture(f"icon/{name}.png", (side, side), lambda d: d.ellipse((side * 0.1, side * 0.1, side * 0.9, side * 0.9), fill="black"))
 
 json.dump({"scene": {"w": 1360, "h": 770}, "pt_per_px": 0.317, "seat": {"x": 680, "y": 568, "gap": 404},
+           "rapid": {"within_s": 0.12, "rise": 0.16, "wait_s": 0.13}, "eyes": {"max_shut_s": 0.25, "min_gap_s": 0.45},
            "keyboard": {"trays": trays, "cap_y": 488, "cap_clip_y": 690}, "cats": cats},
           open(assets / "motion.json", "w"), indent=1)

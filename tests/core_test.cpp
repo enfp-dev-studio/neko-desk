@@ -83,7 +83,7 @@ static void staysDownWhenOneCatIsPressedQuickly() {
     CHECK(lowest > 50 && highest > lowest * 0.6f);
 }
 static void eyesNeverStayShutWhileTyping() {
-    for (double rate : {2., 5., 10., 15.}) {
+    for (double rate : {1., 2., 5., 10., 15.}) {
         Desk d;
         nk_set_cats(d.core, 2);
         double shut = 0, longest = 0, next = 0;
