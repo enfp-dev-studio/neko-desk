@@ -1,12 +1,12 @@
 # Neko Desk
 
-Three cats sit behind a keyboard on the desktop and knead along with your typing. Native macOS and Windows apps, one C++ core.
+One to three cats on the desktop, each with a small keyboard, knead along with your typing: sitting while it is slow, lying down when it is fast. Native macOS and Windows apps, one C++ core.
 
 ## Layout
 - `core/` C++17, no platform code. Decides everything the cats do and returns a list of pictures with matrices, and of words. `keys.cpp` tells which part of the real keyboard a key code is in; the cats have one large key for each part.
 - `mac/` AppKit: window, key listening, drawing, menu, settings.
 - `win/` Win32 and Direct2D: the same for Windows 10 (1809) or later, as one program file with everything inside.
-- `assets/` artwork and sounds. `scene/` has the pieces that are laid over one another, `motion.json` where each goes, which part of the keyboard each key stands for, and how the body moves; the build turns it into `build/motion_data.h`.
+- `assets/` artwork and sounds. `scene/` has the keyboard, the pieces of each cat for its two poses, and whole pictures for the way between them and for sleep. `motion.json` tells where each goes, where the eyes are in it, which part of the keyboard each key stands for, and how the body moves; the build turns it into `build/motion_data.h`.
 - `site/` the introduction page: `tools/make_site.py build/site` writes it in three languages. It loads nothing from other places.
 - `tests/` core checks and the real-input run used by GitHub Actions.
 

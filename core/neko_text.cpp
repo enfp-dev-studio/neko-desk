@@ -117,9 +117,9 @@ constexpr const char *kText[][NK_LANGUAGES] = {
      "Open in Browser",
      "ブラウザで開く"},
     // ABOUT_TAGLINE
-    {"타자를 치면 고양이 세 마리가 함께 꾹꾹이를 해요",
-     "Three cats knead along while you type",
-     "タイピングすると、ねこ3匹がいっしょにふみふみ"},
+    {"타자를 치면 고양이가 함께 꾹꾹이를 해요",
+     "Cats that knead along while you type",
+     "タイピングすると、ねこがいっしょにふみふみ"},
     // VERSION
     {"버전",
      "Version",
@@ -141,9 +141,9 @@ constexpr const char *kText[][NK_LANGUAGES] = {
      "Type in any app",
      "どのアプリでも、タイピングしてみて"},
     // HELLO_BODY
-    {"고양이들이 따라서 꾹꾹이를 해요.\n\n• 끌면 원하는 곳으로 옮길 수 있어요\n• 문지르거나 누르면 좋아해요\n• 오른쪽 클릭하면 메뉴와 끝내기가 나와요",
-     "The cats knead along with you.\n\n• Drag them anywhere you like\n• Rub or click a cat to pet it\n• Right-click for the menu and Quit",
-     "ねこたちがいっしょにふみふみします。\n\n• ドラッグで好きな場所へ動かせます\n• なでたりクリックするとよろこびます\n• 右クリックでメニューと終了"},
+    {"고양이가 따라서 꾹꾹이를 해요.\n\n• 끌면 원하는 곳으로 옮길 수 있어요\n• 문지르거나 누르면 좋아해요\n• 오른쪽 클릭하면 메뉴가 나와요. 세 마리까지 부르거나 끝낼 수 있어요",
+     "The cat kneads along with you.\n\n• Drag it anywhere you like\n• Rub or click it to pet it\n• Right-click for the menu, to invite up to three cats or to quit",
+     "ねこがいっしょにふみふみします。\n\n• ドラッグで好きな場所へ動かせます\n• なでたりクリックするとよろこびます\n• 右クリックでメニューが開きます。3匹までよんだり、終了したりできます"},
     // HELLO_OK
     {"좋아요",
      "Got It",
@@ -173,9 +173,9 @@ constexpr const char *kText[][NK_LANGUAGES] = {
      "Turn on Neko Desk in System Settings",
      "システム設定でオンにしてください"},
     // SETTINGS_BODY
-    {"개인정보 보호 및 보안 → 입력 모니터링에서 Neko Desk를 켜면 돼요.\n\n켠 다음 앱을 다시 열면 고양이들이 따라 누르기 시작해요. 켜지 않으면 여기서 쉬고 있어요.",
-     "It is under Privacy & Security → Input Monitoring.\n\nTurn it on, then reopen the app and the cats start pressing along. Without it they simply rest here.",
-     "「プライバシーとセキュリティ」→「入力監視」でNeko Deskをオンにします。\n\nオンにしてからアプリを開き直すと、ねこたちがいっしょに押しはじめます。オンにしなければ、ここで休んでいます。"},
+    {"개인정보 보호 및 보안 → 입력 모니터링에서 Neko Desk를 켜면 돼요.\n\n켠 다음 앱을 다시 열면 고양이가 따라 누르기 시작해요. 켜지 않으면 여기서 쉬고 있어요.",
+     "It is under Privacy & Security → Input Monitoring.\n\nTurn it on, then reopen the app and the cat starts pressing along. Without it the cat simply rests here.",
+     "「プライバシーとセキュリティ」→「入力監視」でNeko Deskをオンにします。\n\nオンにしてからアプリを開き直すと、ねこがいっしょに押しはじめます。オンにしなければ、ここで休んでいます。"},
     // OPEN_SETTINGS
     {"설정 열기",
      "Open Settings",

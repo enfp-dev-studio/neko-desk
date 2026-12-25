@@ -41,7 +41,7 @@ double seconds();
 namespace settings {
 int get(const wchar_t *name, int otherwise);
 void set(const wchar_t *name, int value);
-inline int cats() { int c = get(L"cats", 7) & 7; return c ? c : 7; } // one bit per breed
+inline int cats() { int c = get(L"cats", 1) & 7; return c ? c : 1; } // one bit per breed
 inline int size() { int s = get(L"size", 1); return s < 0 || s > 2 ? 1 : s; }
 bool place(POINT &p); // bottom centre of the keyboard on the desktop; false until the cats are moved
 void setPlace(POINT p);

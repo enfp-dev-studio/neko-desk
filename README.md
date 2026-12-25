@@ -6,7 +6,7 @@ macOS 13+ · Windows 10 (1809)+
 
 ## 한국어
 
-타자를 치면 화면 한쪽의 고양이 세 마리도 함께 쳐요. 고양이 공부방의 치즈, 러시안 블루, 랙돌이에요. 아직 만드는 중이에요.
+타자를 치면 화면 한쪽의 고양이도 함께 쳐요. 천천히 치면 앉아서, 빨리 치면 엎드려서 눌러요. 고양이 공부방의 치즈가 먼저 나오고, 메뉴에서 러시안 블루와 랙돌도 부를 수 있어요. 아직 만드는 중이에요.
 
 **받기** · 첫 버전을 준비하고 있어요. 나오면 [Releases](https://github.com/enfp-dev-studio/neko-desk/releases)에서 받을 수 있어요.
 
@@ -22,7 +22,7 @@ macOS 13+ · Windows 10 (1809)+
 
 ## English
 
-Three cats in a corner of your screen type along with you: Cheese, Russian Blue and Ragdoll from Neko Study Room. Work in progress.
+A cat in a corner of your screen types along with you, sitting while you type slowly and lying down when you type fast. Cheese from Neko Study Room comes first; Russian Blue and Ragdoll can join from the menu. Work in progress.
 
 **Download** · The first version is on its way. It will be under [Releases](https://github.com/enfp-dev-studio/neko-desk/releases).
 
@@ -38,7 +38,7 @@ Three cats in a corner of your screen type along with you: Cheese, Russian Blue 
 
 ## 日本語
 
-キーを打つと、画面のすみのねこ3匹もいっしょに打ちます。ねこの勉強部屋のチーズ、ロシアンブルー、ラグドールです。まだ制作中です。
+キーを打つと、画面のすみのねこもいっしょに打ちます。ゆっくり打つとすわって、速く打つとねそべって押します。最初はねこの勉強部屋のチーズが出てきて、メニューからロシアンブルーとラグドールもよべます。まだ制作中です。
 
 **ダウンロード** · 最初のバージョンを準備しています。公開したら[Releases](https://github.com/enfp-dev-studio/neko-desk/releases)から入手できます。
 

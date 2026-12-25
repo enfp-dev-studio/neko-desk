@@ -4,7 +4,7 @@ enum Settings {
     private static let store = UserDefaults.standard
 
     static func registerDefaults() {
-        store.register(defaults: ["cats": 7, "size": 1, "hideFullscreen": true, "letters": true])
+        store.register(defaults: ["cats": 1, "size": 1, "hideFullscreen": true, "letters": true])
     }
     static var cats: Int { // one bit per breed
         get { max(1, store.integer(forKey: "cats") & 7) }
