@@ -11,7 +11,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   app:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-15-intel, macos-15] # Intel and Apple silicon
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -38,11 +42,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mac-run
+          name: mac-run-${{ matrix.mac }}
           path: out
           retention-days: 30
   menus:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
