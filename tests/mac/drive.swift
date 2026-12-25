@@ -64,7 +64,11 @@ func setting(_ name: String) -> Double? {
     return (CFPreferencesCopyAppValue(name as CFString, "com.enfpdev.nekodesk" as CFString) as? NSNumber)?.doubleValue
 }
 
-/// Something ordinary behind the cats: typing lands in the text, clicks are counted.
+/// Something plain behind the cats: typing changes nothing here, so whatever moves is the cats. Clicks are counted.
+final class Page: NSView {
+    override var acceptsFirstResponder: Bool { true }
+    override func keyDown(with event: NSEvent) {}
+}
 final class Backdrop: NSWindow {
     static var clicks = 0
     override func sendEvent(_ event: NSEvent) {
@@ -77,7 +81,7 @@ final class Backdrop: NSWindow {
 final class Watcher: NSObject, SCStreamOutput {
     var changes: [Double] = [] // keyboard area looks different
     var frames: [Double] = []  // anything looks different
-    private(set) var samples = 0, pictures = 0 // what the recorder delivered
+    private(set) var samples: [Int: Int] = [:] // what the recorder delivered, by SCFrameStatus
     private var last: UInt64 = 0
     private var lastAll: UInt64 = 0
     private var stream: SCStream?
@@ -94,16 +98,16 @@ final class Watcher: NSObject, SCStreamOutput {
         config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
         config.queueDepth = 8
         config.showsCursor = false
-        stream = SCStream(filter: SCContentFilter(display: display, including: [window]), configuration: config, delegate: nil)
+        stream = SCStream(filter: SCContentFilter(display: display, excludingWindows: []), configuration: config, delegate: nil)
         try stream!.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         try await stream!.startCapture()
     }
     func stop() async { try? await stream?.stopCapture() }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
-        samples += 1
+        let info = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]]
+        samples[info?.first?[.status] as? Int ?? -1, default: 0] += 1
         guard let pixels = sample.imageBuffer else { return }
-        pictures += 1
         let t = sample.presentationTimeStamp.seconds
         CVPixelBufferLockBaseAddress(pixels, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
@@ -134,9 +138,8 @@ func smoothness(_ frames: [Double], seconds: Double) -> [String: Any] {
     let screen = NSScreen.main!.frame
     let backdrop = Backdrop(contentRect: screen.insetBy(dx: 0, dy: 40), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
     backdrop.collectionBehavior = .fullScreenPrimary
-    let page = NSTextView(frame: .zero)
-    page.font = .systemFont(ofSize: 26)
-    page.backgroundColor = NSColor(srgbRed: 0.90, green: 0.93, blue: 0.90, alpha: 1)
+    backdrop.backgroundColor = NSColor(srgbRed: 0.90, green: 0.93, blue: 0.90, alpha: 1)
+    let page = Page()
     backdrop.contentView = page
     backdrop.makeKeyAndOrderFront(nil)
     backdrop.makeFirstResponder(page)
@@ -162,7 +165,7 @@ func smoothness(_ frames: [Double], seconds: Double) -> [String: Any] {
         await wait(0.25)
         if let first = watcher.changes(after: t).first { delays.append((first - t) * 1000) }
     }
-    results["recorder samples, pictures"] = [watcher.samples, watcher.pictures]
+    results["recorder frames by status"] = Dictionary(uniqueKeysWithValues: watcher.samples.map { ("\($0)", $1) })
     delays.sort()
     check("system counter follows posted keys", CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown) &- startCount >= 20, sent)
     check("presses answered", delays.count == 20, delays.count)
