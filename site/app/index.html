@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neko Study Room</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="../icon.png">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<main>
+  <section class="hero">
+    <img src="../icon.png" alt="" width="96" height="96">
+    <h1 id="name">Neko Study Room</h1>
+    <p id="line"></p>
+    <div class="keys">
+      <a class="key russian" id="ios" href="https://apps.apple.com/app/id6831179928"><b>App Store</b><small>iPhone · iPad</small></a>
+      <a class="key ragdoll" id="android" href="https://play.google.com/store/apps/details?id=com.enfpdev.catstudy"><b>Google Play</b><small>Android</small></a>
+    </div>
+    <img class="qr" src="../qr.png" alt="QR" width="180" height="180">
+    <p class="small" id="note"></p>
+  </section>
+</main>
+<script>
+// One address for every phone: an iPhone goes to the App Store, an Android phone to Play, a computer sees both.
+var from = new URLSearchParams(location.search).get('m');
+if (['qr', 'page', 'menu'].indexOf(from) < 0) from = 'page';
+var ios = document.getElementById('ios'), android = document.getElementById('android');
+android.href += '&referrer=' + encodeURIComponent('utm_source=nekodesk&utm_medium=' + from + '&utm_campaign=desktop');
+if (/Android/.test(navigator.userAgent)) location.replace(android.href);
+else if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)) location.replace(ios.href);
+var words = {
+  ko: ['고양이 공부방', '휴대폰에서 고양이들과 같이 공부해요. 휴대폰 카메라로 QR을 비춰 보세요.', '러시안 블루와 랙돌은 휴대폰 앱에서 특별 상품(앱 내 구매)이에요.'],
+  en: ['Neko Study Room', "Study with the cats on your phone. Point your phone's camera at the code.", 'Russian Blue and Ragdoll are in-app purchases in the phone app.'],
+  ja: ['ねこの勉強部屋', 'スマホで、ねこたちといっしょに勉強しましょう。カメラでQRコードを読み取ってください。', 'ロシアンブルーとラグドールは、スマホアプリでは特別商品（アプリ内課金）です。']
+};
+var lang = (navigator.languages || [navigator.language]).map(function (l) { return l.slice(0, 2); }).find(function (l) { return words[l]; }) || 'en';
+document.documentElement.lang = lang;
+['name', 'line', 'note'].forEach(function (id, i) { document.getElementById(id).textContent = words[lang][i]; });
+document.title = words[lang][0];
+</script>
+</body>
+</html>

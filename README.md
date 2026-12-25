@@ -6,7 +6,7 @@
 Cheese, Russian Blue and Ragdoll from Neko Study Room sit behind a keyboard on your desktop. Work in progress.
 
 - 친 키와 같은 자리를 고양이가 눌러요. 그래서 macOS의 ‘입력 모니터링’ 허락이 필요해요. The cats press the same spot you do, so macOS asks you to allow Input Monitoring.
-- 누른 키는 그 순간에만 쓰고, 저장하거나 보내지 않아요. 남기는 건 하루에 몇 번 눌렀는지뿐이에요. A key is used only at that moment and never saved or sent. Only the number of presses per day is kept.
+- 누른 키와 마우스의 자리는 그 순간에만 쓰고, 저장하거나 보내지 않아요. 남기는 건 하루에 키를 몇 번 눌렀는지뿐이에요. The key you press and where the mouse is are used only at that moment and never saved or sent. Only the number of key presses per day is kept.
 - 비밀번호 칸에서는 눈을 감고 아무것도 누르지 않아요. In password fields the cats close their eyes and press nothing.
 - 스스로 인터넷에 연결하지 않아요. It never goes online by itself.
 - macOS 13+ · Windows 10 (1809)+

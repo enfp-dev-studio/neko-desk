@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neko Desk</title>
+<meta name="description" content="Three cats press the keys you type">
+<meta property="og:title" content="Neko Desk · Three cats press the keys you type">
+<meta property="og:image" content="https://enfp-dev-studio.github.io/neko-desk/card.png">
+<script>
+var mine = (navigator.languages || [navigator.language]).map(function (l) { return l.slice(0, 2); });
+location.replace((mine.find(function (l) { return l === 'ko' || l === 'en' || l === 'ja'; }) || 'en') + '/' + location.hash);
+</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body><main><section class="hero"><h1>Neko Desk</h1><p><a href="ko/">한국어</a> · <a href="en/">English</a> · <a href="ja/">日本語</a></p></section></main></body>
+</html>

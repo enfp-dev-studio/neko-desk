@@ -7,6 +7,7 @@ Three cats sit behind a keyboard on the desktop and knead along with your typing
 - `mac/` AppKit: window, key listening, drawing, menu, settings.
 - `win/` Win32 and Direct2D: the same for Windows 10 (1809) or later, as one program file with everything inside.
 - `assets/` artwork and sounds. `motion.json` holds every position and timing; the build turns it into `build/motion_data.h`.
+- `site/` the introduction page: `tools/make_site.py build/site` writes it in three languages. It loads nothing from other places.
 - `tests/` core checks and the real-input run used by GitHub Actions.
 
 ## Commands
@@ -17,7 +18,8 @@ Three cats sit behind a keyboard on the desktop and knead along with your typing
 
 ## Rules
 - A key code becomes a place on the cats' keyboard the moment it arrives and is then forgotten. Never log, store, send or list what was typed. Only the number of presses per day is saved.
-- Listen to keys only through the system's official way, with permission: on macOS a listen-only event tap and Input Monitoring, on Windows Raw Input. No hooks, no workarounds.
+- Where the mouse is, its buttons and its wheel are used the same way: for the next frame only, never logged, stored or sent.
+- Listen to keys only through the system's official way, with permission: on macOS a listen-only event tap and Input Monitoring, on Windows Raw Input. The mouse comes from AppKit event monitors, which need no permission, and Raw Input. No hooks, no workarounds.
 - While a password field has the keyboard, the cats close their eyes and no key moves.
 - The app makes no network connections. Menu items may open the browser.
 - Behaviour goes in `core/` so every platform gets it. Words go in `core/neko_text.cpp`, in Korean, English and Japanese.

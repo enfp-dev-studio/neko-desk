@@ -2,7 +2,7 @@ name: Windows
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "mac/**", "tests/mac/**", ".github/workflows/mac.yml", "build.sh"]
+    paths-ignore: ["**.md", "site/**", "tools/make_site.py", "mac/**", "tests/mac/**", ".github/workflows/mac.yml", "build.sh"]
   workflow_dispatch:
 permissions:
   contents: read
