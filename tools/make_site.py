@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes the introduction page in three languages, and the link that sends a phone to its store.
 Usage: make_site.py <folder>. Everything comes from site/ and assets/; the pages load nothing from other places."""
-import html, shutil, sys
+import html, shutil, struct, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -118,7 +118,7 @@ PAGE = """<!doctype html>
   <section class="hero">
     <h1>{lines}</h1>
     <p>{from}</p>
-    <div class="film"><video src="../cats.mp4" poster="../cats.png" width="936" height="1030" autoplay muted loop playsinline aria-label="{film}"></video></div>
+    <div class="film"><video src="../cats.mp4" poster="../cats.png" width="{film_w}" height="{film_h}" autoplay muted loop playsinline aria-label="{film}"></video></div>
     <div class="keys">
       <a class="key cheese" href="{files}Neko-Desk.dmg"><b>{mac}</b><small>{mac_needs}</small></a>
       <a class="key ragdoll" href="{files}Neko-Desk-Windows.zip"><b>{windows}</b><small>{windows_needs}</small></a>
@@ -153,8 +153,16 @@ PAGE = """<!doctype html>
 </html>
 """
 
+media = [*(ROOT / "site" / n for n in ("cats.mp4", "cats.png", "card.png", "cheese.png", "russian.png", "ragdoll.png")),
+         ROOT / "assets/icon/app-1024.png", ROOT / "assets/qr-app.png"]
+if missing := [str(f.relative_to(ROOT)) for f in media if not f.exists()]:
+    sys.exit("missing " + ", ".join(missing))
+film_w, film_h = struct.unpack(">II", (ROOT / "site/cats.png").read_bytes()[16:24])  # its first picture is as large as the film
+
 out = Path(sys.argv[1])
-out.mkdir(parents=True, exist_ok=True)
+shutil.copytree(ROOT / "site", out, dirs_exist_ok=True)
+shutil.copy(ROOT / "assets/icon/app-1024.png", out / "icon.png")
+shutil.copy(ROOT / "assets/qr-app.png", out / "qr.png")
 for i, lang in enumerate(NAMES):
     words = {k: html.escape(v[i]) if isinstance(v[i], str) else "".join(f"<li>{html.escape(s)}</li>" for s in v[i]) for k, v in WORDS.items()}
     words["lines"] = ("" if lang == "ja" else " ").join(f"<span>{part}</span>" for part in words["line"].split("|"))
@@ -162,11 +170,4 @@ for i, lang in enumerate(NAMES):
     languages = "".join(f'<a href="../{l}/" lang="{l}"' + (' aria-current="page"' if l == lang else "") + f">{n}</a>" for l, n in NAMES.items())
     (out / lang).mkdir(exist_ok=True)
     (out / lang / "index.html").write_text(PAGE.format(lang=lang, home=HOME, code=CODE, files=FILES, alternates=alternates, languages=languages,
-                                                       **words), encoding="utf-8")
-shutil.copytree(ROOT / "site", out, dirs_exist_ok=True)
-for name, source in {"icon.png": "icon/app-1024.png", "qr.png": "qr-app.png", **{f"{b}.png": f"cats/{b}/{p}.png" for b, p in
-                     {"cheese": "crouch", "russian": "sleep", "ragdoll": "loaf"}.items()}}.items():
-    if (ROOT / "assets" / source).exists():
-        shutil.copy(ROOT / "assets" / source, out / name)
-    else:
-        print("missing", source)
+                                                       film_w=film_w, film_h=film_h, **words), encoding="utf-8")
