@@ -88,9 +88,8 @@ static void movesAtOnceAndStopsSoon() {
     float still[3], lowest = 0;
     for (int i = 0; i < 3; i++) still[i] = d.top(caps[i]);
     CHECK(d.press(0.02, 'a') == NK_LIVELY);
-    d.step(1 / 60.);
     for (int i = 0; i < 3; i++) lowest = std::max(lowest, d.top(caps[i]) - still[i]);
-    CHECK(lowest > 10); // already well on its way one frame later
+    CHECK(lowest > 10); // already well on its way in the frame that the press comes in with
     for (int i = 0; i < 900; i++) d.press(1 / 15.); // 15 a second for a minute
     d.rest(0.5);
     for (int i = 0; i < 3; i++) CHECK(d.top(caps[i]) == still[i]);

@@ -271,7 +271,7 @@ struct NekoCore {
         k.dn = mix(m.downS[0], m.downS[1], hurry);
         k.hold = mix(m.holdS[0], m.holdS[1], hurry);
         k.spring = mix(m.spring[0], m.spring[1], hurry);
-        k.at = now;
+        k.at = now - 1 / 60.; // on its way in the very frame the press comes in with
         if (!k.shut && gap >= motion::shutGapS) { // squeezes its eyes; keeps them open through steady typing
             k.shut = true;
             k.shutAt = now - c.blinkAt < kBlink ? c.blinkAt : now;
