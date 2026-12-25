@@ -1,0 +1,127 @@
+// Watches a part of the screen frame by frame through desktop duplication, which tells when Windows showed each one.
+//   watch.exe <left> <top> <width> <height> answers <scan code>...
+//     presses the keys one by one, and prints the milliseconds to the first change after each; -1 for none
+//   watch.exe <left> <top> <width> <height> typing <presses a second> <seconds> <scan code>...
+//     prints how many keys were pressed, when the last one was, and then when the part changed until a second after that
+#define NOMINMAX
+#include <windows.h>
+
+#include <d3d11.h>
+#include <dxgi1_2.h>
+#include <wrl/client.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+using Microsoft::WRL::ComPtr;
+
+namespace {
+void check(HRESULT hr, const char *what) {
+    if (SUCCEEDED(hr)) return;
+    std::fprintf(stderr, "%s: 0x%08lX\n", what, static_cast<unsigned long>(hr));
+    std::exit(1);
+}
+double seconds(LARGE_INTEGER t) {
+    static const double tick = [] { LARGE_INTEGER f; QueryPerformanceFrequency(&f); return 1.0 / double(f.QuadPart); }();
+    return double(t.QuadPart) * tick;
+}
+double now() {
+    LARGE_INTEGER t;
+    QueryPerformanceCounter(&t);
+    return seconds(t);
+}
+void press(int scan, bool down) {
+    INPUT i{};
+    i.type = INPUT_KEYBOARD;
+    i.ki.wScan = WORD(scan);
+    i.ki.dwFlags = KEYEVENTF_SCANCODE | (down ? 0u : KEYEVENTF_KEYUP);
+    if (SendInput(1, &i, sizeof i) != 1) check(HRESULT_FROM_WIN32(GetLastError()), "SendInput");
+}
+
+struct Screen {
+    ComPtr<ID3D11Device> device;
+    ComPtr<ID3D11DeviceContext> context;
+    ComPtr<IDXGIOutputDuplication> copies;
+    ComPtr<ID3D11Texture2D> part;
+    D3D11_BOX box;
+    std::vector<BYTE> last, fresh;
+
+    explicit Screen(RECT r) : box{UINT(r.left), UINT(r.top), 0, UINT(r.right), UINT(r.bottom), 1} {
+        ComPtr<IDXGIFactory1> factory;
+        ComPtr<IDXGIAdapter1> adapter;
+        ComPtr<IDXGIOutput> output;
+        ComPtr<IDXGIOutput1> screen;
+        check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "DXGI");
+        for (UINT i = 0; !output && factory->EnumAdapters1(i, &adapter) == S_OK; i++) adapter->EnumOutputs(0, &output);
+        check(output ? S_OK : DXGI_ERROR_NOT_FOUND, "a screen");
+        check(D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, &context), "Direct3D");
+        check(output.As(&screen), "DXGI 1.2");
+        check(screen->DuplicateOutput(device.Get(), &copies), "desktop duplication");
+        D3D11_TEXTURE2D_DESC about{};
+        about.Width = box.right - box.left;
+        about.Height = box.bottom - box.top;
+        about.MipLevels = about.ArraySize = about.SampleDesc.Count = 1;
+        about.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        about.Usage = D3D11_USAGE_STAGING;
+        about.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        check(device->CreateTexture2D(&about, nullptr, &part), "Direct3D");
+        last.resize(size_t(about.Width) * about.Height * 4);
+        fresh.resize(last.size());
+    }
+    /// Waits a little for the next frame. When the part looks different in it, tells when it was shown; otherwise 0.
+    double changed() {
+        DXGI_OUTDUPL_FRAME_INFO info;
+        ComPtr<IDXGIResource> frame;
+        ComPtr<ID3D11Texture2D> picture;
+        HRESULT hr = copies->AcquireNextFrame(2, &info, &frame);
+        if (hr == DXGI_ERROR_WAIT_TIMEOUT) return 0;
+        check(hr, "the next frame");
+        check(frame.As(&picture), "Direct3D");
+        context->CopySubresourceRegion(part.Get(), 0, 0, 0, 0, picture.Get(), 0, &box);
+        D3D11_MAPPED_SUBRESOURCE bits;
+        check(context->Map(part.Get(), 0, D3D11_MAP_READ, 0, &bits), "Direct3D");
+        size_t row = size_t(box.right - box.left) * 4;
+        for (size_t y = 0; y < box.bottom - box.top; y++) std::memcpy(&fresh[y * row], static_cast<BYTE *>(bits.pData) + y * bits.RowPitch, row);
+        context->Unmap(part.Get(), 0);
+        copies->ReleaseFrame();
+        bool different = fresh != last;
+        last.swap(fresh);
+        return different ? seconds(info.LastPresentTime) : 0;
+    }
+};
+} // namespace
+
+int main(int count, char **words) {
+    if (count < 7) return 2;
+    SetProcessDPIAware();
+    auto number = [&](int i) { return std::strtol(words[i], nullptr, 0); };
+    Screen screen({number(1), number(2), number(1) + number(3), number(2) + number(4)});
+    auto look = [&](double until) { while (now() < until) screen.changed(); };
+    look(now() + 0.5);
+    if (!std::strcmp(words[5], "answers")) {
+        for (int i = 6; i < count; i++) {
+            double start = now(), shown = 0;
+            press(number(i), true);
+            while (shown <= start && now() < start + 0.3) shown = screen.changed();
+            press(number(i), false);
+            std::printf("%.1f\n", shown > start ? 1000 * (shown - start) : -1.);
+            look(now() + 0.55 + 0.007 * (i % 5)); // not always at the same moment of a frame
+        }
+        return 0;
+    }
+    double rate = std::strtod(words[6], nullptr), length = std::strtod(words[7], nullptr), start = now(), end = start + length, last = 0;
+    std::vector<double> changes;
+    int sent = 0;
+    bool down = false;
+    while (now() < end + 1) {
+        double beat = (now() - start) * rate;
+        int scan = number(8 + sent % (count - 8));
+        if (!down && beat >= sent && now() < end) press(scan, down = true), last = 1000 * (now() - start);
+        if (down && beat >= sent + 0.45) press(scan, down = false), sent++;
+        if (double shown = screen.changed()) changes.push_back(1000 * (shown - start));
+    }
+    std::printf("%d\n%.1f\n", sent, last);
+    for (double t : changes) std::printf("%.1f\n", t);
+}

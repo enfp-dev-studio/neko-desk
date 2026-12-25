@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: win-${{ github.ref }}
+  group: win-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 jobs:
   app:
@@ -19,13 +19,13 @@ jobs:
         if: hashFiles('assets/motion.json') == ''
         run: pip install pillow && python tests/placeholder_art.py
       - name: Build
-        run: cmake -S win -B build/win && cmake --build build/win --config Release
+        run: cmake -S win -B build/win && cmake --build build/win --config Release --target NekoDesk letters frames watch
       - name: What keys type on many layouts
-        run: cmake --build build/win --config Release --target letters && ./build/win/Release/letters.exe
+        run: ./build/win/Release/letters.exe
       - name: Where the time of a frame goes
         if: always()
         timeout-minutes: 3
-        run: cmake --build build/win --config Release --target frames && ./build/win/Release/frames.exe
+        run: ./build/win/Release/frames.exe
       - name: Type and click for real
         if: always()
         run: ./tests/win/check.ps1 "build/win/Release/Neko Desk.exe" out

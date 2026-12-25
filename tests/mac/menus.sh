@@ -38,4 +38,16 @@ open "build/Neko Desk.app" --args -greeted YES
 sleep 3
 screencapture -x "$out/off-screen-place.png"
 build/drive --on-screen
+
+# Two of the switches. A tick in the menu is what the app itself knows about them.
+entry() { echo "menu item $1 of menu 1 of menu bar item 1 of last menu bar"; }
+flip() { menu "click $(entry $1)"; sleep 1; menu "get value of attribute \"AXMenuItemMarkChar\" of $(entry $1)"; }
+failed=0
+check() { if [ "$2" = "$3" ]; then echo "ok   $1 : $2"; else echo "FAIL $1 : $2 instead of $3"; failed=1; fi; }
+check "letters off" "$(flip 4)" "missing value"
+check "letters on" "$(flip 4)" "✓"
+check "opens at login" "$(flip 8)" "✓"
+check "no longer" "$(flip 8)" "missing value"
+screencapture -x "$out/switches.png"
 echo "network connections: $(lsof -nP -i -a -p $(pgrep -x NekoDesk) | wc -l)"
+exit $failed

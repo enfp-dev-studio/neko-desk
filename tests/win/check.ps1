@@ -1,7 +1,8 @@
 # Runs the program on its own in an empty folder, types and clicks for real, and takes pictures.
-# Usage: check.ps1 <Neko Desk.exe> <output folder>
+# Usage: check.ps1 <Neko Desk.exe> <output folder>. The target `watch` has to be built next to the program.
 param([string]$Program, [string]$Out)
 $ErrorActionPreference = 'Stop'
+$watcher = Join-Path (Resolve-Path (Split-Path $Program)) 'watch.exe'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives @'
 using System;
@@ -37,69 +38,6 @@ public static class Win {
         i.What.Mouse = new Mouse { Flags = flags };
         SendInput(1, new[] { i }, Marshal.SizeOf<Input>());
     }
-}
-/// Watches a part of the screen as fast as it can.
-public sealed class Watch : IDisposable {
-    readonly Rectangle area;
-    readonly Bitmap picture;
-    readonly Graphics graphics;
-    int[] last, now;
-    public Watch(int x, int y, int w, int h) {
-        area = new Rectangle(x, y, w, h);
-        picture = new Bitmap(w, h, PixelFormat.Format32bppRgb);
-        graphics = Graphics.FromImage(picture);
-        last = new int[w * h];
-        now = new int[w * h];
-        Changed();
-    }
-    public void Dispose() { graphics.Dispose(); picture.Dispose(); }
-    /// Looks once: has anything changed since the last look?
-    public bool Changed() {
-        graphics.CopyFromScreen(area.Location, Point.Empty, area.Size);
-        var bits = picture.LockBits(new Rectangle(Point.Empty, area.Size), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
-        Marshal.Copy(bits.Scan0, now, 0, now.Length);
-        picture.UnlockBits(bits);
-        bool changed = false;
-        for (int i = 0; i < now.Length && !changed; i++) changed = now[i] != last[i];
-        (now, last) = (last, now);
-        return changed;
-    }
-    /// Milliseconds from sending a key press to the first change on the screen; -1 when nothing changes.
-    public double Answer(int scan) {
-        Changed();
-        var clock = Stopwatch.StartNew();
-        Win.Press(scan, true);
-        double at = -1;
-        while (at < 0 && clock.ElapsedMilliseconds < 300) if (Changed()) at = clock.Elapsed.TotalMilliseconds;
-        Win.Press(scan, false);
-        return at;
-    }
-    /// The same for a window that changes colour at once: what the screen and the looking take by themselves.
-    public double Floor(Action change) {
-        Changed();
-        var clock = Stopwatch.StartNew();
-        change();
-        while (clock.ElapsedMilliseconds < 300) if (Changed()) return clock.Elapsed.TotalMilliseconds;
-        return -1;
-    }
-    /// Types for some seconds and tells when the screen changed, in milliseconds.
-    public double[] Typing(int[] scans, double perSecond, double seconds) {
-        var clock = Stopwatch.StartNew();
-        var changes = new double[4096];
-        int sent = 0, seen = 0;
-        bool down = false;
-        while (clock.Elapsed.TotalSeconds < seconds) {
-            double beat = clock.Elapsed.TotalSeconds * perSecond;
-            if (!down && beat >= sent) { Win.Press(scans[sent % scans.Length], true); down = true; }
-            if (down && beat >= sent + 0.45) { Win.Press(scans[sent++ % scans.Length], false); down = false; }
-            if (Changed() && seen < changes.Length) changes[seen++] = clock.Elapsed.TotalMilliseconds;
-        }
-        if (down) Win.Press(scans[sent++ % scans.Length], false);
-        Sent = sent;
-        Array.Resize(ref changes, seen);
-        return changes;
-    }
-    public int Sent;
 }
 '@
 [void][Win]::SetProcessDPIAware()
@@ -186,30 +124,29 @@ $sent = $all.Count + $more.Count
 Strike (@(0x10, 0x31, 0x26, 0x1E) * 30) 15; $sent += 120
 
 # How soon the keys on the screen answer, and how often the picture changes while typing.
-function Middle($times) { $sorted = @($times | Sort-Object); $sorted[[int]([Math]::Floor($sorted.Count / 2))] }
-$blink = [System.Windows.Forms.Form]@{ FormBorderStyle = 'None'; StartPosition = 'Manual'; Left = 500; Top = 300; Width = 300; Height = 60; TopMost = $true; ShowInTaskbar = $false }
-$blink.Show(); $form.Activate(); $plain.Select(); Wait 0.5
-$look = [Watch]::new(500, 300, 300, 60)
-$floor = Middle (1..20 | ForEach-Object { $look.Floor({ $blink.BackColor = $_ % 2 ? 'White' : 'Black'; $blink.Update() }); Wait 0.05 })
-$look.Dispose(); $blink.Close(); $form.Activate(); $plain.Select(); Wait 0.3
 $r = CatsAt
 $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
-$watch = [Watch]::new($r.Left, $r.Top + [int]($h * 0.78), $w, [int]($h * 0.16))
+function Watch([string[]]$what) { # the keys of the cats; our own window keeps working meanwhile
+    $info = [System.Diagnostics.ProcessStartInfo]@{ FileName = $watcher; RedirectStandardOutput = $true; CreateNoWindow = $true }
+    @($r.Left, ($r.Top + [int]($h * 0.78)), $w, [int]($h * 0.16)) + $what | ForEach-Object { $info.ArgumentList.Add("$_") }
+    $p = [System.Diagnostics.Process]::Start($info)
+    $said = $p.StandardOutput.ReadToEndAsync()
+    while (-not $p.HasExited) { Wait 0.05 }
+    if ($p.ExitCode) { throw "watch.exe stopped with $($p.ExitCode)" }
+    $said.Result.Trim() -split "`n" | ForEach-Object { [double]$_ }
+}
 Wait 2
-$delays = foreach ($scan in @(0x10, 0x31, 0x26, 0x1E) * 5) { $watch.Answer($scan); Wait 0.55 }
-$sent += 20
+$scans = 0x10, 0x31, 0x26, 0x1E
+$delays = @(Watch (@('answers') + $scans * 5)); $sent += 20
 $answered = @($delays | Where-Object { $_ -ge 0 } | Sort-Object)
 Check 'presses answered' ($answered.Count -eq 20) "$($answered.Count) of 20"
-if ($answered) { $median = Middle $answered; Check 'delay ms (median, worst, of which the screen itself)' ($median - $floor -le 33.4) "$([int]$median), $([int]$answered[-1]), $([int]$floor)" }
+if ($answered) { $median = $answered[[int][Math]::Floor($answered.Count / 2)]; Check 'delay ms (median, worst)' ($median -le 33.4) "$median, $($answered[-1])" }
 foreach ($rate in 1, 5, 15) {
-    $changes = $watch.Typing(@(0x10, 0x31, 0x26, 0x1E), $rate, 5); $sent += $watch.Sent
+    $pressed, $last, $changes = Watch (@('typing', $rate, 5) + $scans); $sent += $pressed; $changes = @($changes)
     $gap = 0; for ($i = 1; $i -lt $changes.Count; $i++) { $gap = [Math]::Max($gap, $changes[$i] - $changes[$i - 1]) }
     Write-Host "     typing $rate a second: $([int]($changes.Count / 5)) different pictures a second, longest pause $([int]$gap) ms"
-    Wait 0.5
-    [void]$watch.Changed(); Wait 0.3
-    Check "still again half a second after $rate a second" (-not $watch.Changed()) ''
+    Check "still again within half a second of the last of $rate a second" ($changes[-1] - $last -le 500) "$([int]($changes[-1] - $last)) ms"
 }
-$watch.Dispose()
 
 $secret.Select(); Wait 1
 Strike @(0x02..0x0B) 6
@@ -237,6 +174,20 @@ Check 'no network connections' (-not (Get-NetTCPConnection -OwningProcess $app.I
 $app.Refresh()
 Write-Host "     memory $([int]($app.PrivateMemorySize64 / 1MB)) MB, processor $($app.TotalProcessorTime.TotalSeconds) s"
 
+# The switches in the menu: the letters, opening at login, sound on a machine without speakers, letting clicks through.
+$r = CatsAt; $catX = $r.Left + [int]($w * 0.216); $catY = $r.Top + [int]($h * 0.66)
+function Flip([int]$item) { Click $catX $catY -Right; Pick $item; Wait 0.3 } # places in the menu, separators included
+function AtLogin { (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).'Neko Desk' }
+Flip 3; $off = Saved 'letters'; Flip 3
+Check 'letters off and on' ($off -eq 0 -and (Saved 'letters') -eq 1) "$off, $(Saved 'letters')"
+Flip 7; $entry = AtLogin; Flip 7
+Check 'opens at login, and no more' ($entry -eq "`"$folder\Neko Desk.exe`"" -and $null -eq (AtLogin)) $entry
+Flip 6; $form.Activate(); $plain.Select(); Strike @(0x1E, 0x1F) 5
+Check 'sound without speakers' ((Saved 'sound') -eq 1 -and -not $app.HasExited) (Saved 'sound')
+Flip 4
+$clicks = 0; Click $catX $catY
+Check 'every click passes through when told to' ($clicks -eq 1) $clicks
+
 # Full screen hides them, leaving it brings them back.
 $form.FormBorderStyle = 'None'; $form.WindowState = 'Normal'; $form.WindowState = 'Maximized'; $form.Activate(); Wait 2.5
 Check 'hidden over full screen' (-not [Win]::IsWindowVisible((Cats))) ([Win]::IsWindowVisible((Cats)))
@@ -244,6 +195,7 @@ $form.FormBorderStyle = 'Sizable'; $form.WindowState = 'Normal'; Wait 2.5
 Check 'back after full screen' ([Win]::IsWindowVisible((Cats))) ([Win]::IsWindowVisible((Cats)))
 $form.WindowState = 'Maximized'
 Stop-Neko
+Remove-ItemProperty $key clickThrough, sound
 
 # Menus and windows in three languages.
 foreach ($lang in 'ko', 'en', 'ja') {
