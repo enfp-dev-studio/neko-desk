@@ -109,9 +109,9 @@ static void drawText(ID2D1RenderTarget *target, const NkSprite &s) {
     target->DrawTextLayout({0, s.size * capitals / 2 - height.baseline}, line.Get(), paint.Get());
 }
 
-void drawSprites(ID2D1RenderTarget *target, NekoCore *core, const std::vector<ComPtr<ID2D1Bitmap>> &bitmaps, float k,
-                 const D2D1_MATRIX_3X2_F &place) {
+void drawSprites(ID2D1RenderTarget *target, NekoCore *core, const std::vector<ComPtr<ID2D1Bitmap>> &bitmaps, const D2D1_MATRIX_3X2_F &place) {
     const NkSprite *list;
+    target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED); // or the edges that rows of a picture share would show
     for (int i = 0, n = nk_sprites(core, &list); i < n; i++) {
         const NkSprite &s = list[i];
         if (s.image == NK_TEXT) {
@@ -121,11 +121,16 @@ void drawSprites(ID2D1RenderTarget *target, NekoCore *core, const std::vector<Co
         }
         ID2D1Bitmap *bitmap = bitmaps[size_t(s.image)].Get();
         D2D1_SIZE_F size = bitmap->GetSize();
+        int w, h;
+        nk_image_size(core, s.image, &w, &h);
         target->SetTransform(D2D1::Matrix3x2F(s.a, s.b, s.c, s.d, s.tx, s.ty) *
                              *D2D1::Matrix3x2F::ReinterpretBaseType(&place));
-        target->DrawBitmap(bitmap, D2D1::RectF(0, 0, size.width / k, size.height / k), s.alpha, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+        float tall = size.height / float(h);
+        target->DrawBitmap(bitmap, D2D1::RectF(0, s.from, float(w), s.to), s.alpha, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                           D2D1::RectF(0, s.from * tall, size.width, s.to * tall));
     }
     target->SetTransform(D2D1::Matrix3x2F::Identity());
+    target->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 }
 
 void Painter::draw(NekoCore *core, HWND window, POINT at) {
@@ -134,7 +139,7 @@ void Painter::draw(NekoCore *core, HWND window, POINT at) {
     check(target->BindDC(memory, &whole), L"Direct2D");
     target->BeginDraw();
     target->Clear(D2D1::ColorF(0, 0));
-    drawSprites(target.Get(), core, scaled, float(scale), D2D1::Matrix3x2F::Scale(float(scale), float(scale)));
+    drawSprites(target.Get(), core, scaled, D2D1::Matrix3x2F::Scale(float(scale), float(scale)));
     HRESULT hr = target->EndDraw();
     if (hr == D2DERR_RECREATE_TARGET) { // the graphics card went away; the next frame starts over
         target.Reset();
@@ -197,7 +202,7 @@ ComPtr<IWICBitmap> Pictures::card(int64_t count) {
     }
     NkRect content = nk_content(core);
     float k = float(980 / content.w);
-    drawSprites(ctx.Get(), core, bitmaps, 1, D2D1::Matrix3x2F::Scale(k, k) *
+    drawSprites(ctx.Get(), core, bitmaps, D2D1::Matrix3x2F::Scale(k, k) *
                 D2D1::Matrix3x2F::Translation(side / 2 - float(content.x + content.w / 2) * k, 810 - float(content.y + content.h) * k));
     nk_destroy(core);
     check(ctx->EndDraw(), L"Direct2D");

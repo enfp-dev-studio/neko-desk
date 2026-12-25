@@ -48,6 +48,8 @@ enum Card {
             ctx.saveGState()
             ctx.setAlpha(CGFloat(sprite.alpha))
             ctx.concatenate(sprite.upright(height: CGFloat(image.height)))
+            ctx.setShouldAntialias(false) // or the edges that rows of a picture share would show
+            ctx.clip(to: CGRect(x: 0, y: CGFloat(image.height) - CGFloat(sprite.to), width: CGFloat(image.width), height: CGFloat(sprite.to - sprite.from)))
             ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
             ctx.restoreGState()
         }

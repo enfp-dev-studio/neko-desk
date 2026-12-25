@@ -74,7 +74,7 @@ extension NkSprite {
         CGAffineTransform(a: CGFloat(a), b: CGFloat(b), c: CGFloat(c), d: CGFloat(d), tx: CGFloat(tx), ty: CGFloat(ty))
     }
 
-    /// The same placement where both the picture and the scene have y pointing up, as Core Animation and Quartz do.
+    /// The same placement where both the picture, down to `height`, and the scene have y pointing up, as in Core Animation and Quartz.
     func upright(height: CGFloat) -> CGAffineTransform {
         CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: height)
             .concatenating(transform)

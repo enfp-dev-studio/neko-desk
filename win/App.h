@@ -81,8 +81,7 @@ private:
     int width = 0, height = 0;
     double scale = 0, made = 0;
 };
-void drawSprites(ID2D1RenderTarget *target, NekoCore *core, const std::vector<ComPtr<ID2D1Bitmap>> &bitmaps, float bitmapScale,
-                 const D2D1_MATRIX_3X2_F &place);
+void drawSprites(ID2D1RenderTarget *target, NekoCore *core, const std::vector<ComPtr<ID2D1Bitmap>> &bitmaps, const D2D1_MATRIX_3X2_F &place);
 
 // ── Letters.cpp ── what a key types in the window in front, in UTF-8; empty when that is nothing to see
 std::string typedBy(int scan, int e0, bool shift);

@@ -41,7 +41,7 @@ void run(const char *name, D2D1_RENDER_TARGET_TYPE type, HWND window, HDC memory
         check(target->BindDC(memory, &whole), L"Direct2D");
         target->BeginDraw();
         target->Clear(D2D1::ColorF(0, 0));
-        drawSprites(target.Get(), core, bitmaps, 1, D2D1::Matrix3x2F::Scale(scale, scale));
+        drawSprites(target.Get(), core, bitmaps, D2D1::Matrix3x2F::Scale(scale, scale));
         check(target->EndDraw(), L"Direct2D");
         lap(draw);
         POINT at{100, 100}, origin{};

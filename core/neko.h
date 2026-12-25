@@ -17,11 +17,13 @@ typedef struct { double x, y, w, h; } NkRect;
 
 enum { NK_TEXT = -1 };
 
-// One thing to draw, over everything before it: a picture through the matrix [a c tx; b d ty] (picture px -> scene px), or,
-// with NK_TEXT in place of a picture, a word in the system's bold letters. The middle of its capitals lands on (tx, ty).
+// One thing to draw, over everything before it: the rows `from`...`to` of a picture, through the matrix [a c tx; b d ty]
+// (picture px -> scene px), or, with NK_TEXT in place of a picture, a word in the system's bold letters. The middle of its
+// capitals lands on (tx, ty). The top and bottom edges of rows are never softened: neighbours share them.
 typedef struct {
     int image;
     float a, b, c, d, tx, ty, alpha;
+    float from, to;
     const char *text; // UTF-8; good until the next call that changes something
     float size;       // of the letters, before the matrix
     uint32_t color;   // 0xRRGGBB
@@ -34,6 +36,7 @@ void nk_destroy(NekoCore *);
 int nk_image_count(void);
 const char *nk_image_path(int image);
 void nk_set_image(NekoCore *, int image, int w, int h, const uint8_t *alpha, int stride);
+void nk_image_size(const NekoCore *, int image, int *w, int *h);
 
 double nk_scene_width(void);
 double nk_scene_height(void);
@@ -59,7 +62,7 @@ void nk_set_private(NekoCore *, int on);             // a password is being type
 
 // The person's own mouse, wherever it is. Used the same way: only for what the cats do next.
 void nk_pointer(NekoCore *, double x, double y);      // in scene units, from the top left of the scene; the cats look there
-void nk_click(NekoCore *);                            // both paws press once
+void nk_click(NekoCore *);                            // a paw taps a key once
 
 int nk_tick(NekoCore *, double now); // returns NK_STILL, NK_SLOW or NK_LIVELY
 int nk_sprites(NekoCore *, const NkSprite **out);

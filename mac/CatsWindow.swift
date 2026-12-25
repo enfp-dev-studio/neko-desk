@@ -67,6 +67,7 @@ final class SceneView: NSView {
             if i == layers.count {
                 let layer = CALayer()
                 layer.anchorPoint = .zero
+                layer.edgeAntialiasingMask = [] // or the edges that rows of a picture share would show
                 root.addSublayer(layer)
                 layers.append(layer)
                 shown.append(nil)
@@ -74,30 +75,45 @@ final class SceneView: NSView {
             show(sprite, pictures, in: layers[i], over: shown[i])
             shown[i] = (sprite, sprite.text.map { String(cString: $0) } ?? "")
         }
-        for i in list.count..<max(list.count, layers.count) { layers[i].isHidden = true }
+        for i in list.count..<max(list.count, layers.count) {
+            layers[i].isHidden = true
+            if let old = shown[i], old.sprite.image == NK_TEXT { // a letter is not kept
+                layers[i].contents = nil
+                shown[i] = nil
+            }
+        }
         CATransaction.commit()
     }
 
     private func show(_ sprite: NkSprite, _ pictures: Pictures, in layer: CALayer, over old: (sprite: NkSprite, word: String)?) {
         layer.isHidden = false
-        var fresh = old?.sprite.image != sprite.image
+        let fresh: Bool
         if sprite.image == NK_TEXT {
             let word = String(cString: sprite.text)
-            fresh = fresh || old!.word != word || old!.sprite.size != sprite.size
+            fresh = old?.sprite.image != sprite.image || old!.word != word || old!.sprite.size != sprite.size
             if fresh {
                 let image = Pictures.write(word, size: CGFloat(sprite.size), color: sprite.color, pixels: pixels)
                 layer.bounds = CGRect(x: 0, y: 0, width: CGFloat(image.width) / pixels, height: CGFloat(image.height) / pixels)
                 layer.contents = image
+                layer.contentsRect = CGRect(x: 0, y: 0, width: 1, height: 1)
             }
-        } else if fresh {
-            let original = pictures.originals[Int(sprite.image)]
-            layer.bounds = CGRect(x: 0, y: 0, width: original.width, height: original.height)
-            layer.contents = pictures.scaled[Int(sprite.image)]
+        } else {
+            fresh = old?.sprite.image != sprite.image || old!.sprite.from != sprite.from || old!.sprite.to != sprite.to
+            if fresh {
+                let original = pictures.originals[Int(sprite.image)], h = CGFloat(original.height), rows = CGFloat(sprite.to - sprite.from)
+                layer.bounds = CGRect(x: 0, y: 0, width: CGFloat(original.width), height: rows)
+                layer.contentsRect = CGRect(x: 0, y: 1 - CGFloat(sprite.to) / h, width: 1, height: rows / h)
+                if old?.sprite.image != sprite.image { layer.contents = pictures.scaled[Int(sprite.image)] }
+            }
         }
         if fresh || old!.sprite.transform != sprite.transform {
             // The middle of a word is what the core places, the top left corner of a picture.
-            let middle = sprite.image == NK_TEXT ? CGPoint(x: layer.bounds.midX, y: layer.bounds.midY) : .zero
-            layer.setAffineTransform(CGAffineTransform(translationX: -middle.x, y: middle.y).concatenating(sprite.upright(height: layer.bounds.height)))
+            if sprite.image == NK_TEXT {
+                let middle = CGAffineTransform(translationX: -layer.bounds.midX, y: layer.bounds.midY)
+                layer.setAffineTransform(middle.concatenating(sprite.upright(height: layer.bounds.height)))
+            } else {
+                layer.setAffineTransform(sprite.upright(height: CGFloat(sprite.to)))
+            }
         }
         if old?.sprite.alpha != sprite.alpha { layer.opacity = sprite.alpha }
     }

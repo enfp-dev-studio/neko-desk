@@ -5,9 +5,10 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 assets = Path(__file__).resolve().parent.parent / "assets"
-SIDE, EDGE = 627, 330  # of the square every piece is cut from; where the keyboard begins
+SIDE = 627                                             # of the square every piece is cut from
 FUR = {"cheese": "#ffb154", "russian": "#8c8c91", "ragdoll": "#fff6e6"}
-KEYS = [("#f7d070", 142), ("#f4a7b5", 258), ("#94cdf7", 375)]  # colour, middle
+KEYS = [("#f7d070", 146), ("#f4a7b5", 270), ("#94cdf7", 394)]  # colour, middle
+EYES = {"sit": (290, 136, 100), "down1": (270, 191, 105), "down2": (268, 197, 102), "lie": (270, 232, 107), "asleep": (270, 309, 107)}
 places = {}
 
 
@@ -24,34 +25,65 @@ def picture(name, draw, place=True):
 
 
 def slab(d, left, right, top, bottom, fill, width=8):
-    d.rounded_rectangle((left, EDGE + top, right, EDGE + bottom), 20, fill=fill, outline="black", width=width)
+    d.rounded_rectangle((left, top, right, bottom), 20, fill=fill, outline="black", width=width)
 
 
 def blob(d, x, y, w, h, fill, width=8):
     d.ellipse((x - w / 2, y - h / 2, x + w / 2, y + h / 2), fill=fill, outline="black", width=width)
 
 
-for cat, fur in FUR.items():
-    face = lambda d, eye: [eye(d, x, 214) for x in (242, 348)]
-    picture(f"scene/{cat}/body", lambda d: (blob(d, 480, 270, 180, 260, fur), blob(d, 295, 245, 370, 270, fur)))
-    picture(f"scene/{cat}/eyes_open", lambda d: face(d, lambda d, x, y: blob(d, x, y, 26, 28, "black")))
-    picture(f"scene/{cat}/eyes_blink", lambda d: face(d, lambda d, x, y: d.line((x - 16, y, x + 16, y), fill="black", width=8)))
-    picture(f"scene/{cat}/eyes_sleep", lambda d: face(d, lambda d, x, y: d.line((x - 16, y + 4, x + 16, y + 4), fill="black", width=8)))
-    picture(f"scene/{cat}/eyes_joy", lambda d: face(d, lambda d, x, y: d.arc((x - 16, y - 12, x + 16, y + 16), 180, 360, fill="black", width=8)))
-    picture(f"scene/{cat}/mouth", lambda d: d.arc((275, 225, 311, 251), 0, 180, fill="black", width=8))
-    picture(f"scene/{cat}/mouth_joy", lambda d: blob(d, 293, 245, 36, 36, "#ff8c9b"))
-    picture(f"scene/{cat}/asleep", lambda d: (blob(d, 480, 280, 180, 240, fur), blob(d, 295, 290, 380, 210, fur)))
-    for paw, home, reach in (("left", 142, (0, 1)), ("right", 375, (1, 2))):
-        picture(f"scene/{cat}/{paw}_up", lambda d: blob(d, home, EDGE + 4, 84, 60, "white"))
-        for k in reach:
-            for name, y in (("mid", 30), ("down", 60)):
-                picture(f"scene/{cat}/{paw}_{name}{k + 1}", lambda d: blob(d, KEYS[k][1], EDGE + y, 84, 70, "white"))
-picture("scene/keyboard/base", lambda d: slab(d, 60, 460, 0, 150, "#ffffff"))
+def eyes(d, look, kind):
+    x, y, apart = EYES[look]
+    for x in (x - apart / 2, x + apart / 2):
+        if kind == "open":
+            blob(d, x, y, 26, 28, "black")
+        elif kind == "joy":
+            d.arc((x - 16, y - 12, x + 16, y + 16), 180, 360, fill="black", width=8)
+        else:
+            d.line((x - 16, y, x + 16, y), fill="black", width=8)
+
+
+def mouth(d, look, joy=False):
+    x, y, _ = EYES[look]
+    blob(d, x, y + 34, 36, 36, "#ff8c9b") if joy else d.arc((x - 18, y + 10, x + 18, y + 36), 0, 180, fill="black", width=8)
+
+
+def cat(d, look, fur):
+    """A tail, a trunk and a head around the eyes; the trunk ends where the keyboard begins."""
+    x, y, _ = EYES[look]
+    blob(d, 440, y + 90, 90, 150, fur)
+    slab(d, x - 100, x + 140, y + 20, 335, fur)
+    blob(d, x, y + 5, 300, 220, fur)
+
+
+def leg(d, x, foot, top, fur):
+    slab(d, x - 26, x + 26, top, foot, fur)
+    blob(d, x, foot, 72, 46, "white")
+
+
+for name, fur in FUR.items():
+    for pose, top in ("sit", 235), ("lie", 300):
+        at = f"scene/{name}/{pose}"
+        picture(f"{at}/body", lambda d: cat(d, pose, fur))
+        for kind in ("open", "blink", "joy"):
+            picture(f"{at}/eyes_{kind}", lambda d: eyes(d, pose, kind))
+        picture(f"{at}/mouth", lambda d: mouth(d, pose))
+        picture(f"{at}/mouth_joy", lambda d: mouth(d, pose, True))
+        for paw, home, keys in ("left", KEYS[0][1], (0,)), ("right", KEYS[1][1] - 20, (1, 2)):
+            picture(f"{at}/{paw}_rest", lambda d: leg(d, home, 345, top, fur))
+            for k in keys:
+                picture(f"{at}/{paw}_up{k + 1}", lambda d: leg(d, KEYS[k][1], 325, top, fur))
+                picture(f"{at}/{paw}_down{k + 1}", lambda d: leg(d, KEYS[k][1], 385, top, fur))
+    for look in "down1", "down2", "asleep":
+        picture(f"scene/{name}/{look}", lambda d: (cat(d, look, fur), eyes(d, look, "sleep" if look == "asleep" else "open"), mouth(d, look),
+                                                   leg(d, KEYS[0][1], 345, 300, fur), leg(d, KEYS[1][1] - 20, 345, 300, fur)))
+picture("scene/keyboard/shadow", lambda d: d.ellipse((60, 480, 560, 540), fill=(0, 0, 0, 34)))
+picture("scene/keyboard/base", lambda d: slab(d, 76, 532, 318, 500, "#f2e2d6"))
 for k, (colour, x) in enumerate(KEYS):
-    picture(f"scene/keyboard/key{k + 1}_up", lambda d: slab(d, x - 55, x + 55, 20, 120, colour))
-    picture(f"scene/keyboard/key{k + 1}_down", lambda d: slab(d, x - 55, x + 55, 40, 124, colour))
-picture("scene/keyboard/letter", lambda d: (d.rounded_rectangle((9, 9, 91, 96), 21, fill="#080808"), d.rounded_rectangle((16, 16, 84, 89), 14, fill="#d6cbe2"),
-                                  d.rounded_rectangle((16, 16, 84, 80), 14, fill="#fffcf6")), place=False)
+    picture(f"scene/keyboard/key{k + 1}_up", lambda d: slab(d, x - 58, x + 58, 336, 440, colour))
+    picture(f"scene/keyboard/key{k + 1}_down", lambda d: slab(d, x - 58, x + 58, 372, 442, colour))
+picture("scene/keyboard/letter", lambda d: (d.rounded_rectangle((7, 7, 68, 72), 17, fill="#080808"), d.rounded_rectangle((12, 12, 63, 67), 11, fill="#d6cbe2"),
+                                  d.rounded_rectangle((12, 12, 63, 60), 11, fill="#fffcf6")), place=False)
 
 for name, side in [("app-1024", 1024), ("app-16", 16), ("app-32", 32), ("tray-template", 18), ("tray-template@2x", 36),
                    *((f"tray-{n}", n) for n in (16, 20, 24, 32, 48))]:
@@ -61,10 +93,12 @@ for name, side in [("app-1024", 1024), ("app-16", 16), ("app-32", 32), ("tray-te
     icon.save(assets / f"icon/{name}.png")
 runpy.run_path(str(assets.parent / "tools/make_ico.py"))
 
-json.dump({"scene": {"w": 1800, "h": 640}, "pt_per_px": 0.34, "square": {"side": SIDE, "gap": 580, "y": 20},
-           "keys": [{"up_to": 4.0, "paws": "L", "letter": [142, 530]}, {"up_to": 6.6, "paws": "LR", "letter": [258, 530]},
-                    {"up_to": 99, "paws": "R", "letter": [375, 530]}],
-           "letter": {"fan": 34, "rise": 13}, "edge": {"x": 0, "y": EDGE, "slope": 0},
-           "body": {"reach": 150, "down": [26, 9, 8.5], "aside": [15, 6, 6.5], "breath": 1.3, "stretch": 14, "sink": 9},
-           "face": {"at": [292, 227], "gaze": [5, 3.5], "near": 250}, "head": [270, 80], "places": places},
+json.dump({"scene": {"w": 1650, "h": 720}, "pt_per_px": 0.34, "square": {"side": SIDE, "gap": 500, "y": 140},
+           "keys": [{"up_to": up_to, "letter": [x, 512]} for up_to, (_, x) in zip((4.0, 6.6, 99), KEYS)],
+           "paws": "LRR", "letter": {"rise": 11.5, "tilt": 0},
+           "body": {"whole": 202.5, "still": {"still": 320, "dozing": 350, "asleep": 377}, "down": [26, 9, 5.7], "aside": [15, 6, 4.5], "land": [17, 6, 12.3],
+                    "breath": 1.23, "stretch": 14},
+           "gaze": {"far": [4.7, 3.3], "near": 250}, "eyes": {name: EYES for name in FUR},
+           "sparks": {name: {"sit": [[150, 40], [430, -20]], "lie": [[130, 130], [410, 70]], "asleep": [[120, 200], [410, 130]]} for name in FUR},
+            "places": places},
           open(assets / "motion.json", "w"), indent=1)
