@@ -20,7 +20,9 @@ jobs:
         if: hashFiles('assets/motion.json') == ''
         run: pip install pillow && python tests/placeholder_art.py
       - name: Build
-        run: cmake -S win -B build/win && cmake --build build/win --config Release --target NekoDesk letters frames watch
+        run: cmake -S win -B build/win && cmake --build build/win --config Release --target NekoDesk letters frames watch rules
+      - name: The rules the cats follow
+        run: ./build/win/Release/rules.exe
       - name: What keys type on many layouts
         run: ./build/win/Release/letters.exe
       - name: Where the time of a frame goes
