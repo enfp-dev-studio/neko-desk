@@ -65,7 +65,7 @@ function Start-Neko([string[]]$options = @()) {
 }
 function Stop-Neko { [void][Win]::PostMessage((Cats), 0x10, 0, 0); [void]$app.WaitForExit(5000); Check 'quits when asked' $app.HasExited $app.ExitCode }
 function Saved([string]$name) { (Get-ItemProperty $key -ErrorAction SilentlyContinue).$name }
-function Type([int[]]$scans, [double]$perSecond) {
+function Strike([int[]]$scans, [double]$perSecond) {
     foreach ($s in $scans) { [Win]::Press($s, $true); Wait 0.03; [Win]::Press($s, $false); Wait (1 / $perSecond - 0.03) }
 }
 function Click([int]$x, [int]$y, [switch]$Right) {
@@ -110,20 +110,20 @@ $form.Activate(); $plain.Select(); Wait 0.5
 # Every letter, digit and symbol, tab, enter, backspace and space, then arrows and delete.
 $all = @(0x02..0x0D) + @(0x0F..0x1B) + @(0x1C) + @(0x1E..0x29) + @(0x2B..0x35) + @(0x39, 0x0E)
 $more = @(0xE04B, 0xE04D, 0xE053)
-Type $all 8
-Type $more 5
+Strike $all 8
+Strike $more 5
 Shot '2-typing'
 $sent = $all.Count + $more.Count
 1..40 | ForEach-Object { [Win]::Press(0x1E, $true); Wait 0.03 } # a held key repeats without coming up
 [Win]::Press(0x1E, $false); $sent++
-Type (@(0x10, 0x31, 0x26, 0x1E) * 30) 15; $sent += 120
+Strike (@(0x10, 0x31, 0x26, 0x1E) * 30) 15; $sent += 120
 
 $secret.Select(); Wait 1
-Type @(0x02..0x0B) 6
+Strike @(0x02..0x0B) 6
 Shot '3-password'
 Check 'password field is filled' ($secret.Text.Length -eq 10) $secret.Text.Length
 $plain.Select(); Wait 1
-Type @(0x1E, 0x1F, 0x20) 5; $sent += 3
+Strike @(0x1E, 0x1F, 0x20) 5; $sent += 3
 Wait 11 # saved every ten seconds
 Check "presses counted, all but the password ($sent)" ((Saved 'dayCount') -eq $sent) (Saved 'dayCount')
 
