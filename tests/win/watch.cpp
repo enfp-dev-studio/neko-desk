@@ -10,6 +10,7 @@
 #include <dxgi1_2.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -48,7 +49,7 @@ struct Screen {
     D3D11_BOX box;
     std::vector<BYTE> last, fresh;
 
-    explicit Screen(RECT r) : box{UINT(r.left), UINT(r.top), 0, UINT(r.right), UINT(r.bottom), 1} {
+    explicit Screen(RECT r) : box{UINT(std::max(r.left, 0L)), UINT(std::max(r.top, 0L)), 0, UINT(r.right), UINT(r.bottom), 1} {
         ComPtr<IDXGIFactory1> factory;
         ComPtr<IDXGIAdapter1> adapter;
         ComPtr<IDXGIOutput> output;
@@ -59,6 +60,10 @@ struct Screen {
         check(D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, &context), "Direct3D");
         check(output.As(&screen), "DXGI 1.2");
         check(screen->DuplicateOutput(device.Get(), &copies), "desktop duplication");
+        DXGI_OUTDUPL_DESC whole; // the window of the cats may reach over the edge of the screen, copying may not
+        copies->GetDesc(&whole);
+        box.right = std::min(box.right, whole.ModeDesc.Width);
+        box.bottom = std::min(box.bottom, whole.ModeDesc.Height);
         D3D11_TEXTURE2D_DESC about{};
         about.Width = box.right - box.left;
         about.Height = box.bottom - box.top;
@@ -66,7 +71,7 @@ struct Screen {
         about.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
         about.Usage = D3D11_USAGE_STAGING;
         about.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-        check(device->CreateTexture2D(&about, nullptr, &part), "Direct3D");
+        check(device->CreateTexture2D(&about, nullptr, &part), "a place for the copy");
         last.resize(size_t(about.Width) * about.Height * 4);
         fresh.resize(last.size());
     }
@@ -78,10 +83,10 @@ struct Screen {
         HRESULT hr = copies->AcquireNextFrame(2, &info, &frame);
         if (hr == DXGI_ERROR_WAIT_TIMEOUT) return 0;
         check(hr, "the next frame");
-        check(frame.As(&picture), "Direct3D");
+        check(frame.As(&picture), "the picture of a frame");
         context->CopySubresourceRegion(part.Get(), 0, 0, 0, 0, picture.Get(), 0, &box);
         D3D11_MAPPED_SUBRESOURCE bits;
-        check(context->Map(part.Get(), 0, D3D11_MAP_READ, 0, &bits), "Direct3D");
+        check(context->Map(part.Get(), 0, D3D11_MAP_READ, 0, &bits), "reading the copy");
         size_t row = size_t(box.right - box.left) * 4;
         for (size_t y = 0; y < box.bottom - box.top; y++) std::memcpy(&fresh[y * row], static_cast<BYTE *>(bits.pData) + y * bits.RowPitch, row);
         context->Unmap(part.Get(), 0);
