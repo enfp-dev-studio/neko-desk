@@ -60,8 +60,8 @@ extension NkSprite {
     }
 
     /// The same placement where both the picture and the scene have y pointing up, as Core Animation and Quartz do.
-    func upright(imageHeight: Int) -> CGAffineTransform {
-        CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: CGFloat(imageHeight))
+    var upright: CGAffineTransform {
+        CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: CGFloat(rows))
             .concatenating(transform)
             .concatenating(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: nk_scene_height()))
     }

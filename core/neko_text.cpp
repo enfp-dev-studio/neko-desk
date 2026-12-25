@@ -106,8 +106,8 @@ constexpr const char *kText[][NK_LANGUAGES] = {
      "ねこの勉強部屋でいっしょに勉強"},
     // PHONE_BODY
     {"휴대폰 카메라로 비추면 앱을 받을 수 있어요.\n러시안 블루와 랙돌은 휴대폰 앱에서 특별 상품(앱 내 구매)이에요.",
-     "Point your phone's camera here to get the app.\nRussian Blue and Ragdoll are in-app purchases in the phone app.",
-     "スマホのカメラをかざすとアプリを入手できます。\nロシアンブルーとラグドールは、スマホアプリでは特別商品（アプリ内課金）です。"},
+     "Point your phone's camera here to get the app.\nRussian Blue and Ragdoll are in-app purchases there.",
+     "スマホのカメラをかざすとアプリを入手できます。\nロシアンブルーとラグドールは特別商品（アプリ内課金）です。"},
     // PHONE_OPEN
     {"브라우저에서 열기",
      "Open in Browser",

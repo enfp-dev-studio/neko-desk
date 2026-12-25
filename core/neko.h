@@ -15,8 +15,8 @@ enum { NK_STILL, NK_SLOW, NK_LIVELY };           // how often the scene needs re
 
 typedef struct { double x, y, w, h; } NkRect;
 
-// Draws image `image` through the matrix [a c tx; b d ty] (image px -> scene px).
-typedef struct { int image; float a, b, c, d, tx, ty, alpha; } NkSprite;
+// Draws the top `rows` pixel rows of a picture through the matrix [a c tx; b d ty] (picture px -> scene px).
+typedef struct { int image; float rows, a, b, c, d, tx, ty, alpha; } NkSprite;
 
 NekoCore *nk_create(uint32_t seed);
 void nk_destroy(NekoCore *);
@@ -29,7 +29,7 @@ void nk_set_image(NekoCore *, int image, int w, int h, const uint8_t *alpha, int
 double nk_scene_width(void);
 double nk_scene_height(void);
 double nk_points_per_px(void);        // at normal size
-NkRect nk_content(const NekoCore *);  // keyboard and seated cats, without the headroom above
+NkRect nk_content(const NekoCore *);  // tray and seated cats, without the headroom above
 
 void nk_set_cats(NekoCore *, int mask); // bit per breed, at least one
 void nk_set_rest_speed(NekoCore *, double speed);

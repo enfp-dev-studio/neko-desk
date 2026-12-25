@@ -15,12 +15,12 @@ namespace {
 
 struct Vec { float x, y; };
 
-enum Pose { DESK, YAWN, GROOM, GROOM2, GROOM3, STRETCH, LOAF, SLEEP, SCARED, STARTLE_AIR, CROUCH, LEAP_UP, LEAP_DOWN, POSES };
+enum Pose { DESK, YAWN, GROOM, GROOM2, GROOM3, STRETCH, LOAF, SLEEP, SCARED, STARTLE_AIR, POSES };
 constexpr const char *kPoseFile[POSES] = {"desk/body", "yawn", "groom", "groom2", "groom3", "stretch", "loaf", "sleep",
-                                          "scared", "startle_air", "crouch", "leap_up", "leap_down"};
-struct PoseFit { float dx, dy, scale; bool front; };
-struct Press { float downPx, liftPx, otherLiftPx, downS, holdS, upS, settleS, squash, leanDeg; };
-struct CatMotion { float scale; Vec anchor, tipL, tipR; float weight, tempo; Press press; PoseFit poses[POSES]; };
+                                          "scared", "startle_air"};
+struct PoseFit { float dx, dy, scale; bool flip, skip; };
+struct Press { float downS[2], holdS[2], spring[2], damping, depth, squash, dip; }; // pairs: unhurried, fast
+struct CatMotion { float scale; Vec anchor; float weight, rest, breath[2]; Press press; PoseFit poses[POSES - 1]; };
 
 #include "motion_data.h"
 
@@ -29,23 +29,21 @@ constexpr float kPi = 3.14159265f;
 constexpr float kPadPx = 16; // clear margin under every full-body picture
 
 // ── Pictures ──
-enum Part { PAW_L = POSES, PAW_R, EYES_OPEN, EYES_CLOSED, EYES_HAPPY, PER_CAT };
-enum { BASE = PER_CAT * NK_BREEDS, KEY, KEY_DOWN, SPACE, SPACE_DOWN, HEART, SPARKLE, IMAGES };
+enum Part { EYES_OPEN = POSES, EYES_CLOSED, EYES_HAPPY, KEYCAP, PER_CAT };
+enum { TRAY_BACK = PER_CAT * NK_BREEDS, TRAY_FRONT = TRAY_BACK + NK_BREEDS, HEART = TRAY_FRONT + NK_BREEDS, SPARKLE, IMAGES };
 
 const std::array<std::string, IMAGES> &imagePaths() {
     static const std::array<std::string, IMAGES> paths = [] {
         std::array<std::string, IMAGES> p;
-        const char *parts[] = {"paw_l", "paw_r", "eyes_open", "eyes_closed", "eyes_happy"};
+        const char *eyes[] = {"open", "closed", "happy"};
         for (int b = 0; b < NK_BREEDS; b++) {
             std::string dir = std::string("cats/") + kBreed[b] + "/";
             for (int i = 0; i < POSES; i++) p[b * PER_CAT + i] = dir + kPoseFile[i] + ".png";
-            for (int i = PAW_L; i < PER_CAT; i++) p[b * PER_CAT + i] = dir + "desk/" + parts[i - PAW_L] + ".png";
+            for (int i = 0; i < 3; i++) p[b * PER_CAT + EYES_OPEN + i] = dir + "desk/eyes_" + eyes[i] + ".png";
+            p[b * PER_CAT + KEYCAP] = std::string("keyboard/cap_") + kBreed[b] + ".png";
+            p[TRAY_BACK + b] = "keyboard/tray_back_" + std::to_string(b + 1) + ".png";
+            p[TRAY_FRONT + b] = "keyboard/tray_front_" + std::to_string(b + 1) + ".png";
         }
-        p[BASE] = "keyboard/base.png";
-        p[KEY] = "keyboard/key.png";
-        p[KEY_DOWN] = "keyboard/key_down.png";
-        p[SPACE] = "keyboard/space.png";
-        p[SPACE_DOWN] = "keyboard/space_down.png";
         p[HEART] = "fx/heart.png";
         p[SPARKLE] = "fx/sparkle.png";
         return p;
@@ -65,10 +63,6 @@ struct Mat {
     float a = 1, b = 0, c = 0, d = 1, tx = 0, ty = 0;
     static Mat move(float x, float y) { return {1, 0, 0, 1, x, y}; }
     static Mat scale(float x, float y) { return {x, 0, 0, y, 0, 0}; }
-    static Mat turn(float deg) {
-        float r = deg * kPi / 180, s = std::sin(r), k = std::cos(r);
-        return {k, s, -s, k, 0, 0};
-    }
     Mat operator*(const Mat &m) const { // apply m first
         return {a * m.a + c * m.b, b * m.a + d * m.b, a * m.c + c * m.d, b * m.c + d * m.d,
                 a * m.tx + c * m.ty + tx, b * m.tx + d * m.ty + ty};
@@ -103,13 +97,17 @@ Body bodyAt(Move move, float t, float dur, float amp) {
     return m;
 }
 
-struct Step { Pose pose; float dur; Move move; float amp; int travel; }; // travel: +1 onto the keyboard, -1 back
+struct Step { Pose pose; float dur; Move move; float amp; };
 constexpr float kForever = 1e9f;
 
-struct Paw {
-    double at = -10;    // when it was last told to press
-    float from = 0;     // where it was then
-    double lift = -10;  // when the other paw pressed
+/// One knead: the whole cat pushes its keycap down and both come back up together.
+struct Knead {
+    double at = -10;
+    float dn = 0.05f, hold = 0, spring = 30; // chosen by how soon it follows the last one
+    float depth0 = 0, squash0 = 0;           // where the last one had got to
+    bool rapid = false;                      // pressed again within 0.12 s: stays most of the way down
+    double shutAt = -10, openAt = -10;       // eyes
+    bool shut = false;
 };
 
 struct Cat {
@@ -121,9 +119,7 @@ struct Cat {
     bool startled = false;
     bool asleep = false;     // from the moment it heads for sleep
     bool waking = false;     // on its way back to the keyboard
-    bool onKeyboard = false;
-    Paw paw[2];
-    int lastPaw = 0;
+    Knead knead;
     float credit = 0;
     double nextBlink = 1, blinkAt = -10;
     double happyUntil = -10, petAt = -10, purrUntil = -10;
@@ -145,7 +141,6 @@ struct NekoCore {
     std::minstd_rand rng;
     std::array<Image, IMAGES> images;
     std::array<Cat, NK_BREEDS> cats;
-    std::vector<double> keyDownUntil = std::vector<double>(std::size(motion::keys) + 1, -10.0); // last = space
     std::vector<Particle> fx;
     std::vector<NkSprite> sprites;
     std::vector<int> owner; // per sprite: breed, keyboard or none
@@ -178,26 +173,14 @@ struct NekoCore {
     }
     void sitDown(int b) {
         cats[b].steps.clear();
-        cats[b].onKeyboard = cats[b].asleep = cats[b].waking = false;
+        cats[b].asleep = cats[b].waking = false;
         cats[b].wakeAt = 0;
-    }
-
-    // Where the cat's feet are: at its seat (0) or on the keyboard (1), and how high the leap is.
-    void feet(const Cat &c, float &k, float &arc) const {
-        k = c.onKeyboard ? 1.f : 0.f;
-        arc = 0;
-        if (c.steps.empty() || !c.steps[0].travel) return;
-        float p = clamp01(float(now - c.stepAt) / c.steps[0].dur);
-        k = c.steps[0].travel > 0 ? p : 1 - p;
-        arc = std::sin(kPi * p) * 90;
     }
 
     void advance(int b) {
         Cat &c = cats[b];
         while (!c.steps.empty() && now - c.stepAt >= c.steps[0].dur) {
-            Step s = c.steps[0];
-            if (s.travel) c.onKeyboard = s.travel > 0;
-            c.stepAt += s.dur;
+            c.stepAt += c.steps[0].dur;
             c.steps.erase(c.steps.begin());
             if (c.steps.empty()) sitDown(b);
         }
@@ -206,13 +189,8 @@ struct NekoCore {
     void goToSleep(int b) {
         cats[b].asleep = true;
         cats[b].purrUntil = now + 25;
-        if (motion::cats[b].poses[SLEEP].front)
-            play(b, {{YAWN, 1.5f, STRETCH_UP, 0.05f, 0}, {CROUCH, 0.35f, SQUASH, 0.08f, 0}, {LEAP_UP, 0.45f, REST, 0, 1},
-                     {LOAF, 0.3f, SQUASH, 0.12f, 0}, {LOAF, 1.6f, BREATHE, 0.03f, 0}, {SLEEP, 0.45f, MELT, 0.1f, 0},
-                     {SLEEP, kForever, BREATHE, 0.03f, 0}});
-        else
-            play(b, {{YAWN, 1.5f, STRETCH_UP, 0.05f, 0}, {LOAF, 0.4f, MELT, 0.1f, 0}, {LOAF, 2.2f, BREATHE, 0.03f, 0},
-                     {SLEEP, 0.45f, MELT, 0.1f, 0}, {SLEEP, kForever, BREATHE, 0.03f, 0}});
+        play(b, {{YAWN, 1.5f, STRETCH_UP, 0.05f}, {LOAF, 0.4f, MELT, 0.1f}, {LOAF, 2.2f, BREATHE, 0.03f},
+                 {SLEEP, 0.45f, MELT, 0.1f}, {SLEEP, kForever, BREATHE, 0.03f}});
     }
 
     void wake(int b) {
@@ -221,84 +199,70 @@ struct NekoCore {
         c.asleep = false;
         c.waking = true;
         c.purrUntil = now;
-        float k, arc;
-        feet(c, k, arc);
-        c.onKeyboard = k > 0.5f;
-        if (c.onKeyboard)
-            play(b, {{c.startled ? STARTLE_AIR : SCARED, 0.14f, HOP, 24, 0}, {LEAP_DOWN, 0.26f, REST, 0, -1}});
-        else if (c.startled)
-            play(b, {{STARTLE_AIR, 0.42f, HOP, 70, 0}});
-        else
-            play(b, {{LOAF, 0.2f, STRETCH_UP, 0.12f, 0}});
+        if (c.startled) play(b, {{STARTLE_AIR, 0.42f, HOP, 70}});
+        else play(b, {{LOAF, 0.2f, STRETCH_UP, 0.12f}});
     }
 
     void habit(int b) {
         float dice = random(0, 1);
-        if (dice < 0.45f) play(b, {{GROOM, 4.f, REST, 0, 0}});
-        else if (dice < 0.7f && !motion::cats[b].poses[STRETCH].front) play(b, {{STRETCH, 1.7f, STRETCH_UP, 0.06f, 0}});
-        else play(b, {{YAWN, 1.7f, STRETCH_UP, 0.05f, 0}});
+        if (dice < 0.45f) play(b, {{GROOM, 4.f, REST, 0}});
+        else if (dice < 0.7f && !fit(b, STRETCH).skip) play(b, {{STRETCH, 1.7f, STRETCH_UP, 0.06f}});
+        else play(b, {{YAWN, 1.7f, STRETCH_UP, 0.05f}});
     }
 
-    // ── Kneading ── (everything about how one cat presses a key: kneadPress, kneading, drawKneader, drawPaws)
-    float sincePress(int b, int side) const { return float(now - cats[b].paw[side].at) / motion::cats[b].tempo; }
-    float pawLift(int b, int side) const { // up is positive
-        const Press &m = motion::cats[b].press;
-        float t = sincePress(b, side);
-        if (t < m.downS) return mix(cats[b].paw[side].from, -m.downPx, easeOut(t / m.downS));
-        t -= m.downS;
-        if (t < m.holdS) return -m.downPx;
-        t -= m.holdS;
-        if (t < m.upS) return mix(-m.downPx, m.liftPx, smooth(t / m.upS));
-        t -= m.upS;
-        if (t < m.settleS) return mix(m.liftPx, 0, smooth(t / m.settleS));
-        float o = float(now - cats[b].paw[side].lift) / motion::cats[b].tempo / (m.downS + m.holdS + m.upS);
-        return o < 1 ? std::sin(kPi * o) * m.otherLiftPx : 0;
-    }
-    float weightOn(int b, int side) const { // 0..1
-        const Press &m = motion::cats[b].press;
-        float t = sincePress(b, side);
-        if (t < m.downS) return easeOut(t / m.downS);
-        return 1 - smooth((t - m.downS - m.holdS) / m.upS);
-    }
-    bool pawBusy(int b, int side) const {
-        const Press &m = motion::cats[b].press;
-        return sincePress(b, side) < m.downS + m.holdS + m.upS * 0.5f;
-    }
-    bool kneading(int b) const {
-        const Press &m = motion::cats[b].press;
-        float tail = (m.downS + m.holdS + m.upS + m.settleS) * motion::cats[b].tempo + 0.05f;
-        for (auto &p : cats[b].paw)
-            if (now - std::max(p.at, p.lift) < tail) return true;
-        return false;
-    }
+    static const PoseFit &fit(int b, Pose pose) { return motion::cats[b].poses[pose - 1]; }
 
-    size_t keyUnder(int b, int side) const {
-        const CatMotion &m = motion::cats[b];
-        Vec tip = side ? m.tipR : m.tipL;
-        float x = cats[b].x + (tip.x - m.anchor.x) * m.scale, y = motion::seatY + (tip.y - m.anchor.y) * m.scale;
-        size_t best = 0;
-        float bestD = 1e18f;
-        auto consider = [&](size_t i, Vec at, const Image &im) {
-            float w = float(im.w), h = float(im.h);
-            float dx = std::max({at.x - x, 0.f, x - at.x - w}), dy = std::max({at.y - y, 0.f, y - at.y - h});
-            float d = (dx * dx + dy * dy) * 1000 + std::hypot(x - at.x - w / 2, y - at.y - h / 2);
-            if (d < bestD) { bestD = d; best = i; }
-        };
-        for (size_t i = 0; i < std::size(motion::keys); i++) consider(i, motion::keys[i], images[KEY]);
-        consider(std::size(motion::keys), motion::space, images[SPACE]);
-        return best;
+    // ── Kneading ── (how one cat presses: kneadPress, kneadAt, eyesShut, drawSitting)
+    static float outPow(float p) { return 1 - std::pow(1 - clamp01(p), 2.2f); }
+    static float springBack(float u, float w, float z) { return std::exp(-z * w * u) * (std::cos(w * u) + z * std::sin(w * u)); }
+
+    // How deep the keycap is and how flat the cat, both 0..1. Springs a little past 0 on the way back.
+    void kneadAt(int b, float &depth, float &squash) const {
+        const Knead &k = cats[b].knead;
+        float z = motion::cats[b].press.damping, t = float(now - k.at);
+        float end = 1 - smooth((t - 0.29f) / 0.11f); // still again within 0.4 s
+        if (end <= 0) { depth = squash = 0; return; }
+        if (k.rapid && t >= k.dn) {
+            // Only a third of the way up while the presses keep coming, then the rest.
+            constexpr float kWait = 0.13f, kUp = 0.3f;
+            float v = t < kWait ? 1 - kUp * smooth((t - k.dn) / (0.1f - k.dn)) : (1 - kUp) * springBack(t - kWait, k.spring, z);
+            depth = squash = v * end;
+            return;
+        }
+        float bottom = k.dn + k.hold, lag = bottom + 0.022f; // the body sinks a little longer than the key
+        depth = t < bottom ? mix(k.depth0, 1, outPow(t / k.dn)) : springBack(t - bottom, k.spring, z);
+        squash = t < lag ? mix(k.squash0, 1, 0.68f * outPow(t / (k.dn * 1.1f)) + 0.32f * smooth(t / lag))
+                         : springBack(t - lag, k.spring, z * 0.85f);
+        depth *= end;
+        squash *= end;
     }
+    bool kneading(int b) const { return now - cats[b].knead.at < 0.45; }
+    bool kneadBusy(int b) const { return now - cats[b].knead.at < 0.12; }
+
     void kneadPress(int b) {
         Cat &c = cats[b];
-        int side = b == NK_CHEESE && random(0, 1) < 0.3f ? c.lastPaw : 1 - c.lastPaw;
-        if (pawBusy(b, side) && !pawBusy(b, 1 - side)) side = 1 - side;
-        Paw &p = c.paw[side];
-        p.from = pawLift(b, side);
-        p.at = now;
-        if (!pawBusy(b, 1 - side)) c.paw[1 - side].lift = now;
-        c.lastPaw = side;
-        const CatMotion &m = motion::cats[b];
-        keyDownUntil[keyUnder(b, side)] = now + (m.press.downS + m.press.holdS) * m.tempo;
+        Knead &k = c.knead;
+        const Press &m = motion::cats[b].press;
+        float gap = float(now - k.at), hurry = clamp01((0.3f - gap) / 0.2f);
+        kneadAt(b, k.depth0, k.squash0);
+        k.rapid = gap < 0.12f;
+        k.dn = mix(m.downS[0], m.downS[1], hurry);
+        k.hold = mix(m.holdS[0], m.holdS[1], hurry);
+        k.spring = mix(m.spring[0], m.spring[1], hurry);
+        k.at = now;
+        if (!k.shut && now - k.openAt > 0.2) { // squeezes its eyes, but not in a flicker
+            k.shut = true;
+            k.shutAt = now - c.blinkAt < kBlink ? c.blinkAt : now;
+        }
+    }
+    void openEyes(int b) {
+        Knead &k = cats[b].knead;
+        float depth, squash;
+        kneadAt(b, depth, squash);
+        if (k.shut && (now - k.shutAt >= 0.25 || (now - k.at > k.dn && depth < 0.5f))) {
+            k.shut = false;
+            k.openAt = now;
+        }
     }
 
     void press() {
@@ -312,15 +276,15 @@ struct NekoCore {
             c.credit += motion::cats[b].weight;
             total += motion::cats[b].weight;
             float score = c.credit + (b == NK_RUSSIAN ? 0 : random(-2, 2));
-            if (pawBusy(b, 0) && pawBusy(b, 1)) score -= 100;
+            if (kneadBusy(b)) score -= 100;
             if (score > best) { best = score; who = b; }
         }
-        if (who < 0) { // everyone is still waking up: the key itself answers
-            keyDownUntil[size_t(random(0, float(std::size(motion::keys)) - 0.01f))] = now + 0.12;
+        if (who < 0) { // everyone is still waking up: a key gives way under one of them
+            for (int b = 0; b < NK_BREEDS; b++)
+                if (cats[b].on && cats[b].waking && cats[b].startled) kneadPress(b);
             return;
         }
-        Cat &c = cats[who];
-        c.credit -= total;
+        cats[who].credit -= total;
         kneadPress(who);
     }
 
@@ -425,9 +389,10 @@ struct NekoCore {
             if (c.wakeAt > 0 && now >= c.wakeAt) wake(b);
             advance(b);
             if (now >= c.nextBlink) {
-                c.blinkAt = now;
+                if (!kneading(b)) c.blinkAt = now;
                 c.nextBlink = now + random(2.5f, 6);
             }
+            openEyes(b);
             if (!c.asleep && c.steps.empty() && idle >= kSleepAfter[b]) goToSleep(b);
         }
         if (idle >= kRestAfter && idle >= nextHabit) {
@@ -462,103 +427,90 @@ struct NekoCore {
             const Cat &c = cats[b];
             if (!c.on) continue;
             if (c.wakeAt > 0 || now - c.petAt < 0.6) return NK_LIVELY;
-            if (!c.steps.empty() && c.steps[0].move != BREATHE && !(c.steps[0].move == REST && !c.steps[0].travel))
+            if (!c.steps.empty() && c.steps[0].move != BREATHE && c.steps[0].move != REST)
                 return NK_LIVELY;
             if (kneading(b)) return NK_LIVELY;
         }
-        for (double until : keyDownUntil)
-            if (now < until + 0.05) return NK_LIVELY;
         return NK_SLOW;
     }
 
     // ── Drawing ──
-    void add(int image, const Mat &m, float alpha, int who) {
-        sprites.push_back({image, m.a, m.b, m.c, m.d, m.tx, m.ty, alpha});
+    void add(int image, const Mat &m, float alpha, int who, float rows = 1e9f) {
+        rows = std::min(rows, float(images[size_t(image)].h));
+        sprites.push_back({image, rows, m.a, m.b, m.c, m.d, m.tx, m.ty, alpha});
         owner.push_back(who);
     }
 
-    void drawKneader(int b) {
+    // A pat makes the cat dip for a moment.
+    void pat(const Cat &c, float &sx, float &sy) const {
+        float t = float(now - c.petAt);
+        if (t >= 0.5f) return;
+        Body nudge = bodyAt(SQUASH, t, 0.5f, 0.06f);
+        sx *= nudge.sx;
+        sy *= nudge.sy;
+    }
+
+    void drawSitting(int b, float feet, float squash) {
         const Cat &c = cats[b];
         const CatMotion &m = motion::cats[b];
-        float l = weightOn(b, 0), r = weightOn(b, 1);
-        float breathe = 0.5f - 0.5f * std::cos(2 * kPi * float(now) / 3.4f + b * 1.7f);
-        float sy = 1 + 0.010f * breathe - m.press.squash * std::max(l, r), sx = 1 - (sy - 1) * 0.6f;
-        float petted = float(now - c.petAt);
-        if (petted < 0.5f) {
-            Body nudge = bodyAt(SQUASH, petted, 0.5f, 0.06f);
-            sy *= nudge.sy;
-            sx *= nudge.sx;
-        }
-        const PoseFit &fit = m.poses[DESK];
-        Mat body = Mat::move(c.x + fit.dx, motion::seatY + fit.dy) * Mat::turn((r - l) * m.press.leanDeg) *
-                   Mat::scale(sx * m.scale, sy * m.scale) * Mat::move(-m.anchor.x, -m.anchor.y);
-        int base = b * PER_CAT;
-        add(base + DESK, body, 1, b);
-        bool happy = now < c.happyUntil || excited;
-        bool shut = now - c.blinkAt < kBlink;
-        add(base + (happy ? EYES_HAPPY : shut ? EYES_CLOSED : EYES_OPEN), body, 1, b);
+        float breath = 0.008f * std::sin(2 * kPi * float(std::fmod(now, m.breath[0])) / m.breath[0] + m.breath[1]);
+        float sy = std::min(m.rest - m.press.squash * squash + breath, 1.f); // never taller than the picture itself
+        float sx = 1 + m.press.squash * 0.62f * squash - breath * 0.4f;
+        pat(c, sx, sy);
+        Mat body = Mat::move(c.x, feet) * Mat::scale(sx * m.scale, sy * m.scale) * Mat::move(-m.anchor.x, -m.anchor.y);
+        bool happy = now < c.happyUntil || excited, shut = c.knead.shut || now - c.blinkAt < kBlink;
+        add(b * PER_CAT + DESK, body, 1, b);
+        add(b * PER_CAT + (happy ? EYES_HAPPY : shut ? EYES_CLOSED : EYES_OPEN), body, 1, b);
     }
 
-    void drawPaws(int b) {
-        const CatMotion &m = motion::cats[b];
-        for (int side = 0; side < 2; side++)
-            add(b * PER_CAT + PAW_L + side,
-                Mat::move(cats[b].x, motion::seatY - pawLift(b, side)) * Mat::scale(m.scale, m.scale) *
-                    Mat::move(-m.anchor.x, -m.anchor.y),
-                1, b);
-    }
-
-    void drawPose(int b) {
+    void drawPose(int b, float feet) {
         const Cat &c = cats[b];
         const Step &s = c.steps[0];
-        float t = float(now - c.stepAt), k, arc;
+        float t = float(now - c.stepAt);
         Pose pose = s.pose;
         if (pose == GROOM) { // lick, wipe, lick, wipe: three pictures a second
             constexpr Pose frames[] = {GROOM, GROOM2, GROOM3, GROOM2};
             pose = frames[int(t * 3) % 4];
         }
         Body body = bodyAt(s.move, t, s.dur, s.amp);
-        float petted = float(now - c.petAt);
-        if (petted < 0.5f) {
-            Body nudge = bodyAt(SQUASH, petted, 0.5f, 0.06f);
-            body.sx *= nudge.sx;
-            body.sy *= nudge.sy;
-        }
-        feet(c, k, arc);
-        const CatMotion &m = motion::cats[b];
-        const PoseFit &fit = m.poses[pose];
+        pat(c, body.sx, body.sy);
+        const PoseFit &f = fit(b, pose);
         const Image &im = images[size_t(b * PER_CAT + pose)];
-        float scale = m.scale * fit.scale;
+        float scale = motion::cats[b].scale * f.scale;
         add(b * PER_CAT + pose,
-            Mat::move(c.x + body.dx + fit.dx, mix(motion::seatY, motion::napY, k) - arc - body.y + fit.dy) *
-                Mat::scale(body.sx * scale, body.sy * scale) * Mat::move(-im.w / 2.f, kPadPx - im.h),
+            Mat::move(c.x + body.dx + f.dx, feet - body.y + f.dy) *
+                Mat::scale(body.sx * scale * (f.flip ? -1 : 1), body.sy * scale) *
+                Mat::move(-float(im.w) / 2, kPadPx - float(im.h)),
             1, b);
-    }
-
-    bool inFront(const Cat &c) const {
-        float k, arc;
-        feet(c, k, arc);
-        return k > 0.5f;
     }
 
     void draw() {
         sprites.clear();
         owner.clear();
+        int n = 0;
+        float dip = 0, depth[NK_BREEDS] = {}, squash[NK_BREEDS] = {};
         for (int b = 0; b < NK_BREEDS; b++) {
-            if (!cats[b].on || inFront(cats[b])) continue;
-            if (cats[b].steps.empty()) drawKneader(b);
-            else drawPose(b);
+            if (!cats[b].on) continue;
+            n++;
+            kneadAt(b, depth[b], squash[b]);
+            dip += std::max(depth[b], 0.f) * motion::cats[b].press.dip; // the tray gives a little too
         }
-        add(BASE, Mat::move(motion::base.x, motion::base.y), 1, NK_HIT_KEYBOARD);
-        for (size_t i = 0; i < keyDownUntil.size(); i++) {
-            bool isSpace = i == std::size(motion::keys), down = now < keyDownUntil[i];
-            Vec at = isSpace ? motion::space : motion::keys[i];
-            add((isSpace ? SPACE : KEY) + down, Mat::move(at.x, at.y + (down ? motion::keyDownPx : 0)), 1, NK_HIT_KEYBOARD);
+        Mat tray = Mat::move(motion::trays[n - 1].x, motion::trays[n - 1].y + dip);
+        add(TRAY_BACK + n - 1, tray, 1, NK_HIT_KEYBOARD);
+        for (int b = 0; b < NK_BREEDS; b++) {
+            if (!cats[b].on) continue;
+            float wide = 1 + 0.014f * std::max(squash[b], 0.f), top = motion::capY + depth[b] * motion::cats[b].press.depth;
+            const Image &im = images[size_t(b * PER_CAT + KEYCAP)];
+            add(b * PER_CAT + KEYCAP, Mat::move(cats[b].x - float(im.w) / 2 * wide, top + dip) * Mat::scale(wide, 1), 1,
+                NK_HIT_KEYBOARD, motion::capClipY - top);
         }
-        for (int b = 0; b < NK_BREEDS; b++)
-            if (cats[b].on && cats[b].steps.empty()) drawPaws(b);
-        for (int b = 0; b < NK_BREEDS; b++)
-            if (cats[b].on && inFront(cats[b])) drawPose(b);
+        add(TRAY_FRONT + n - 1, tray, 1, NK_HIT_KEYBOARD);
+        for (int b = 0; b < NK_BREEDS; b++) {
+            if (!cats[b].on) continue;
+            float feet = motion::seatY + depth[b] * motion::cats[b].press.depth + dip;
+            if (cats[b].steps.empty()) drawSitting(b, feet, squash[b]);
+            else drawPose(b, feet);
+        }
         for (const Particle &p : fx) {
             float t = float(now - p.at);
             const Image &im = images[size_t(p.image)];
@@ -602,8 +554,10 @@ double nk_scene_height(void) { return motion::sceneH; }
 double nk_points_per_px(void) { return motion::ptPerPx; }
 
 NkRect nk_content(const NekoCore *c) {
-    const Image &base = c->images[BASE];
-    double l = motion::base.x, r = l + base.w, t = motion::base.y, b = t + base.h;
+    int n = 0;
+    for (auto &cat : c->cats) n += cat.on;
+    const Image &tray = c->images[size_t(TRAY_BACK + n - 1)];
+    double l = motion::trays[n - 1].x, r = l + tray.w, t = motion::trays[n - 1].y, b = t + tray.h;
     for (int i = 0; i < NK_BREEDS; i++) {
         const Image &im = c->images[size_t(i * PER_CAT + DESK)];
         const CatMotion &m = motion::cats[i];
@@ -640,7 +594,7 @@ int nk_hit(const NekoCore *c, double x, double y) {
         const Image &im = c->images[size_t(s.image)];
         double det = double(s.a) * s.d - double(s.b) * s.c, px = x - s.tx, py = y - s.ty;
         double u = (s.d * px - s.c * py) / det, v = (s.a * py - s.b * px) / det;
-        if (u < 0 || v < 0 || u >= im.w || v >= im.h) continue;
+        if (u < 0 || v < 0 || u >= im.w || v >= s.rows) continue;
         if (im.mask[size_t(int(v) / Image::kCell * im.columns() + int(u) / Image::kCell)] >= 32) return c->owner[i];
     }
     return NK_HIT_NONE;
@@ -676,9 +630,9 @@ void nk_pose_for_card(NekoCore *c) {
     c->now = 100;
     for (int b = 0; b < NK_BREEDS; b++) {
         c->cats[b].happyUntil = 1000;
-        const Press &p = motion::cats[b].press;
-        c->cats[b].paw[b % 2].at = c->now - (p.downS + p.holdS + p.upS) * motion::cats[b].tempo;
+        c->cats[b].knead.at = -10;
     }
+    c->cats[NK_RUSSIAN].knead.at = c->now - 0.07; // caught in the middle of a knead
     c->draw();
 }
 

@@ -70,15 +70,16 @@ final class SceneView: NSView {
         for (i, sprite) in list.enumerated() {
             let old = i < shown.count ? shown[i] : nil
             let layer = layers[i]
-            let height = pictures.originals[Int(sprite.image)].height
-            if old?.image != sprite.image {
+            if old?.image != sprite.image || old!.rows != sprite.rows {
                 let original = pictures.originals[Int(sprite.image)]
-                layer.bounds = CGRect(x: 0, y: 0, width: original.width, height: original.height)
+                let part = CGFloat(sprite.rows) / CGFloat(original.height)
+                layer.bounds = CGRect(x: 0, y: 0, width: CGFloat(original.width), height: CGFloat(sprite.rows))
+                layer.contentsRect = CGRect(x: 0, y: 1 - part, width: 1, height: part)
                 layer.contents = pictures.scaled[Int(sprite.image)]
             }
             if old?.image != sprite.image || old!.a != sprite.a || old!.b != sprite.b || old!.c != sprite.c || old!.d != sprite.d
-                || old!.tx != sprite.tx || old!.ty != sprite.ty {
-                layer.setAffineTransform(sprite.upright(imageHeight: height))
+                || old!.tx != sprite.tx || old!.ty != sprite.ty || old!.rows != sprite.rows {
+                layer.setAffineTransform(sprite.upright)
             }
             if old?.alpha != sprite.alpha { layer.opacity = sprite.alpha }
         }

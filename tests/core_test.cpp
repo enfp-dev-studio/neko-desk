@@ -1,6 +1,7 @@
 // Plain checks of the rules the cats follow. Build and run: ./tests/run.sh
 #include "../core/neko.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -32,6 +33,12 @@ struct Desk {
         for (int i = 0, n = nk_sprites(core, &s); i < n; i++) names.insert(nk_image_path(s[i].image));
         return names;
     }
+    float top(const char *path) { // where the picture's top edge is
+        const NkSprite *s;
+        for (int i = 0, n = nk_sprites(core, &s); i < n; i++)
+            if (!std::strcmp(nk_image_path(s[i].image), path)) return s[i].ty;
+        return -1;
+    }
     bool shows(const char *path) { return pictures().count(path) > 0; }
 };
 
@@ -49,16 +56,46 @@ static void heldKeyKneadsOnlyAFewTimes() {
     CHECK(d.count() == 4);
 }
 static void movesAtOnceAndStopsSoon() {
+    const char *caps[] = {"keyboard/cap_cheese.png", "keyboard/cap_russian.png", "keyboard/cap_ragdoll.png"};
     Desk d;
     CHECK(d.step(0.02) != NK_LIVELY);
+    float still[3], lowest = 0;
+    for (int i = 0; i < 3; i++) still[i] = d.top(caps[i]);
     CHECK(d.step(0.02, 1, 0) == NK_LIVELY);
-    CHECK(d.shows("keyboard/key_down.png") || d.shows("keyboard/space_down.png"));
+    d.step(1 / 60.);
+    for (int i = 0; i < 3; i++) lowest = std::max(lowest, d.top(caps[i]) - still[i]);
+    CHECK(lowest > 10); // already well on its way one frame later
     for (int i = 0; i < 900; i++) d.step(1 / 15., 1, 1); // 15 a second for a minute
-    int busy = 0;
     d.rest(0.5);
-    CHECK(!d.shows("keyboard/key_down.png") && !d.shows("keyboard/space_down.png"));
-    for (int i = 0; i < 60; i++) busy += d.step(0.05) == NK_LIVELY; // leftover sparkles fade within their 1.5 s
-    CHECK(busy < 31);
+    for (int i = 0; i < 3; i++) CHECK(d.top(caps[i]) == still[i]);
+}
+static void staysDownWhenOneCatIsPressedQuickly() {
+    Desk d;
+    nk_set_cats(d.core, 1);
+    d.step(0.02);
+    float still = d.top("keyboard/cap_cheese.png"), highest = 1e9f, lowest = 0;
+    for (int i = 0; i < 120; i++) {
+        d.step(1 / 60., i % 6 == 0, i % 6 == 0); // 10 a second
+        if (i < 30) continue;
+        highest = std::min(highest, d.top("keyboard/cap_cheese.png") - still);
+        lowest = std::max(lowest, d.top("keyboard/cap_cheese.png") - still);
+    }
+    CHECK(lowest > 50 && highest > lowest * 0.6f);
+}
+static void eyesNeverStayShutWhileTyping() {
+    for (double rate : {2., 5., 10., 15.}) {
+        Desk d;
+        nk_set_cats(d.core, 2);
+        double shut = 0, longest = 0, next = 0;
+        for (double t = 0; t < 4.5; t += 1 / 60.) { // before they get excited
+            bool press = t >= next;
+            if (press) next += 1 / rate;
+            d.step(1 / 60., press, press);
+            shut = d.shows("cats/russian/desk/eyes_closed.png") ? shut + 1 / 60. : 0;
+            longest = std::max(longest, shut);
+        }
+        CHECK(longest > 0.05 && longest < 0.3);
+    }
 }
 static void excitedAfterFiveFastSeconds() {
     Desk d;
@@ -141,6 +178,8 @@ int main() {
     countsEveryPress();
     heldKeyKneadsOnlyAFewTimes();
     movesAtOnceAndStopsSoon();
+    staysDownWhenOneCatIsPressedQuickly();
+    eyesNeverStayShutWhileTyping();
     excitedAfterFiveFastSeconds();
     fallsAsleepInOrderAndWakesFast();
     pettingMakesHeartsAndASound();

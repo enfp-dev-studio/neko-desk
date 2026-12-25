@@ -47,8 +47,10 @@ enum Card {
             let image = pictures.originals[Int(sprite.image)]
             ctx.saveGState()
             ctx.setAlpha(CGFloat(sprite.alpha))
-            ctx.concatenate(sprite.upright(imageHeight: image.height))
-            ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            ctx.concatenate(sprite.upright)
+            ctx.clip(to: CGRect(x: 0, y: 0, width: CGFloat(image.width), height: CGFloat(sprite.rows)))
+            ctx.draw(image, in: CGRect(x: 0, y: CGFloat(sprite.rows) - CGFloat(image.height),
+                                       width: CGFloat(image.width), height: CGFloat(image.height)))
             ctx.restoreGState()
         }
         return ctx.makeImage()!
