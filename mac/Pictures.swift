@@ -17,7 +17,8 @@ final class Pictures {
     }
     static func load(_ path: String) -> CGImage {
         let source = CGImageSourceCreateWithURL(url(path) as CFURL, nil)!
-        return CGImageSourceCreateImageAtIndex(source, 0, nil)!
+        // Decoded only while it is being drawn: the scaled copies are what stays in memory.
+        return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary)!
     }
 
     func describe(to core: OpaquePointer) {

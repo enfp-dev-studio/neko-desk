@@ -1,0 +1,51 @@
+name: macOS
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  app:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stand-in pictures until the real ones are in
+        if: hashFiles('assets/motion.json') == ''
+        run: pip3 install --break-system-packages pillow && python3 tests/placeholder_art.py
+      - name: Core checks
+        run: ./tests/run.sh
+      - name: Build
+        run: ./build.sh
+      - name: Type for real and film it
+        run: |
+          mkdir -p out
+          swiftc -O tests/mac/drive.swift -o build/drive
+          open "build/Neko Desk.app" --args -greeted YES
+          sleep 4
+          screencapture -x out/start.png
+          screencapture -v -V 75 -x out/typing.mov &
+          film=$!
+          ok=0; build/drive out/result.json || ok=$?
+          screencapture -x out/end.png
+          wait $film || true
+          exit $ok
+      - name: Fast nap and wake
+        if: always()
+        run: |
+          "build/Neko Desk.app/Contents/MacOS/NekoDesk" --script tests/demo.txt --speed 20 --lang en &
+          app=$!
+          sleep 1
+          screencapture -v -V 47 -x out/nap.mov
+          kill $app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-run
+          path: out
+          retention-days: 30
