@@ -4,7 +4,7 @@ import AppKit
 enum Card {
     private static let side = 1080
 
-    static func draw(count: Int64, pictures: Pictures) -> CGImage {
+    static func draw(count: Int64) -> CGImage {
         let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
                             space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
         ctx.interpolationQuality = .high
@@ -37,17 +37,17 @@ enum Card {
 
         let core = nk_create(1)!
         defer { nk_destroy(core) }
-        pictures.describe(to: core)
+        Pictures.describe(to: core)
         nk_pose_for_card(core)
         let content = nk_content(core)
         let k = min(980 / content.w, 470 / content.h) // between the number and the strip
-        ctx.translateBy(x: CGFloat(side) / 2 - (content.x + content.w / 2) * k, y: 270 - (nk_scene_height() - content.y - content.h) * k)
+        ctx.translateBy(x: CGFloat(side) / 2 - (content.x + content.w / 2) * k, y: 270 - (nk_scene_height(core) - content.y - content.h) * k)
         ctx.scaleBy(x: k, y: k)
         for sprite in sprites(of: core) {
-            let image = pictures.originals[Int(sprite.image)]
+            let image = Pictures.load(sprite.image)
             ctx.saveGState()
             ctx.setAlpha(CGFloat(sprite.alpha))
-            ctx.concatenate(sprite.upright(height: CGFloat(image.height)))
+            ctx.concatenate(sprite.upright(height: CGFloat(image.height), scene: nk_scene_height(core)))
             ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
             ctx.restoreGState()
         }

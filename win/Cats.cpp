@@ -58,9 +58,10 @@ void Cats::start() {
     hurry = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     clock = std::thread([this] { // a thread of its own, so the cats keep moving while a menu is open
         for (;;) {
-            if (int ms = wait) WaitForSingleObject(hurry, DWORD(ms));
-            else if (FAILED(DwmFlush())) Sleep(16);
-            if (!pending.exchange(true)) PostMessageW(window, FRAME, 0, 0);
+            const int ms = wait;
+            if (ms && WaitForSingleObject(hurry, DWORD(ms)) == WAIT_OBJECT_0) continue; // the next frame comes with the screen's
+            if (!ms && FAILED(DwmFlush())) Sleep(16);
+            if (!pending.exchange(true)) PostMessageW(window, FRAME, 0, LPARAM(seconds() * 1e6)); // the main thread may be late for it
         }
     });
     clock.detach();
@@ -97,7 +98,7 @@ void Cats::layOut() {
         place = {work.right - LONG(c.w * scale / 2 + 20 * dpi / 96), work.bottom - LONG(4 * dpi / 96)};
     }
     corner = {place.x - std::lround((c.x + c.w / 2) * scale), place.y - std::lround((c.y + c.h) * scale)};
-    painter.resize(int(std::ceil(nk_scene_width() * scale)), int(std::ceil(nk_scene_height() * scale)), scale);
+    painter.resize(int(std::ceil(nk_scene_width(core) * scale)), int(std::ceil(nk_scene_height(core) * scale)), scale);
     painter.draw(core, window, corner);
 }
 
@@ -174,8 +175,8 @@ void Cats::key(const RAWKEYBOARD &k) {
     const char *name = nk_key_name_for_windows(scan, e0);
     std::string shows;
     if (isDown && settings::get(L"letters", 1)) shows = name ? name : typedBy(scan, e0, down[0x2A].on || down[0x36].on);
-    nk_key(core, nk_key_for_windows(scan, e0), isDown, shows.empty() ? nullptr : shows.c_str());
-    if (isDown && wait) tick();
+    nk_key(core, nk_key_for_windows(core, scan, e0), isDown, shows.empty() ? nullptr : shows.c_str());
+    answer();
 }
 
 /// Nobody tells about keys that come up on the lock screen, at a question of the system or in an administrator's window. So
@@ -185,27 +186,20 @@ void Cats::letGo() {
         Held &k = down[which];
         if (!k.on || seconds() - k.heard < 1.5 || GetAsyncKeyState(k.key) < 0) continue;
         k = {};
-        nk_key(core, nk_key_for_windows(int(which & 0x7F), int(which >> 7)), 0, nullptr);
+        nk_key(core, nk_key_for_windows(core, int(which & 0x7F), int(which >> 7)), 0, nullptr);
     }
 }
 
 // ── Time ──
 
-/// Before every frame. The place is handed on and not kept.
-void Cats::lookAtPointer() {
-    POINT p;
-    if (!GetCursorPos(&p)) return; // on the lock screen
-    D2D1_POINT_2F at = scenePoint(p);
-    nk_pointer(core, at.x, at.y);
-}
-
 void Cats::tick() {
-    double now = lastTick = seconds();
+    double now = seconds();
     if (script) nk_script_play(script, core, now - started);
-    else lookAtPointer();
+    else if (POINT mouse; GetCursorPos(&mouse)) { // not while the lock screen has it
+        D2D1_POINT_2F p = scenePoint(mouse);
+        nk_look(core, p.x, p.y);
+    }
     int state = nk_tick(core, now);
-    painter.draw(core, window, corner); // also behind a full screen, or the last letter would stay in the picture
-    updateSounds(core, !hidden);
     if (now > nextSave) save();
     if (now > nextCheck) {
         nextCheck = now + 1;
@@ -216,7 +210,18 @@ void Cats::tick() {
             ShowWindow(window, hide ? SW_HIDE : SW_SHOWNOACTIVATE);
         }
     }
-    int next = hidden ? kHiddenFrame : state == NK_LIVELY ? 0 : kSlowFrame;
+    show(state);
+}
+
+/// To a key or a click, between two frames.
+void Cats::answer() {
+    if (!hidden) show(nk_answer(core, seconds()));
+}
+
+void Cats::show(int state) {
+    painter.draw(core, window, corner); // also behind a full screen, or the last letter would stay in the picture
+    updateSounds(core, !hidden);
+    const int next = hidden ? kHiddenFrame : state == NK_LIVELY ? 0 : kSlowFrame;
     if (wait.exchange(next) && !next) SetEvent(hurry);
 }
 
@@ -252,7 +257,10 @@ LRESULT Cats::handle(UINT message, WPARAM w, LPARAM l) {
     switch (message) {
     case FRAME:
         pending = false;
-        if (seconds() - lastTick > 1.0 / 60 - 0.004) tick(); // 60 a second even on faster screens
+        if (double beat = double(l) / 1e6; wait || beat - lastBeat > 1.0 / 60 - 0.004) { // 60 a second even on faster screens
+            lastBeat = beat;
+            tick();
+        }
         return 0;
     case WM_INPUT: {
         RAWINPUT input;
@@ -261,7 +269,7 @@ LRESULT Cats::handle(UINT message, WPARAM w, LPARAM l) {
         if (input.header.dwType == RIM_TYPEKEYBOARD) key(input.data.keyboard);
         else if (input.header.dwType == RIM_TYPEMOUSE && input.data.mouse.usButtonFlags & (RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_RIGHT_BUTTON_DOWN)) {
             nk_click(core);
-            if (wait) tick();
+            answer();
         }
         break;
     }

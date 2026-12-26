@@ -18,7 +18,7 @@ final class Stage {
     private var link: CVDisplayLink?
     private var lively = false
     private var hiddenForFullscreen = false
-    private var lastTick = 0.0
+    private var lastBeat = 0.0 // of the screen that got a frame
     private var pointer = CGPoint(x: -1, y: -1)
     private var press: (mouse: CGPoint, place: CGPoint, dragging: Bool)?
     private var place = CGPoint.zero // bottom centre of the content, on the desktop
@@ -26,12 +26,13 @@ final class Stage {
     private var nextSave = 0.0
     private let fullscreen = FullscreenWatcher()
 
-    /// While nothing moves quickly. A key press does not wait for this.
+    /// While nothing moves quickly.
     private static let slowFrame = 0.04
     private static let sizes: [CGFloat] = [0.75, 1, 1.4]
 
     init() {
-        pictures.describe(to: core)
+        Pictures.describe(to: core)
+        _ = Pictures.write("A", size: 40, color: 0, pixels: 1) // the first letter takes the system a frame or so
         nk_load_today(core, Settings.today.day, Settings.today.count)
         nk_set_rest_speed(core, Options.speed)
         nk_set_cats(core, Int32(Settings.cats))
@@ -74,13 +75,13 @@ final class Stage {
         fullscreen.enabled = Settings.hideFullscreen
         schedule()
         guard script == nil else { return }
-        keys = Keys(onKey: { [unowned self] key, down, shows in
+        keys = Keys(core: core, onKey: { [unowned self] key, down, shows in
             nk_key(core, key, down ? 1 : 0, shows)
-            if down, !lively, !hiddenForFullscreen { tick() }
+            answer()
         }, onLost: { [unowned self] in nk_release_keys(core) })
         Mouse.onClick { [unowned self] in
             nk_click(core)
-            if !lively, !hiddenForFullscreen { tick() }
+            answer()
         }
     }
 
@@ -102,7 +103,7 @@ final class Stage {
     /// The visible content on the desktop, for placing things next to the cats.
     var contentInView: CGRect {
         let c = nk_content(core)
-        return CGRect(x: c.x * scale, y: (nk_scene_height() - c.y - c.h) * scale, width: c.w * scale, height: c.h * scale)
+        return CGRect(x: c.x * scale, y: (nk_scene_height(core) - c.y - c.h) * scale, width: c.w * scale, height: c.h * scale)
     }
 
     private func layOut() {
@@ -116,13 +117,13 @@ final class Stage {
         pictures.scale(to: scale * backing)
         window.scene.reset(points: scale, pixels: scale * backing)
         moveWindow()
-        window.scene.show(sprites(of: core), pictures)
+        window.scene.show(core, pictures)
     }
 
     private func moveWindow() {
         let content = contentInView
         window.setFrame(CGRect(x: (place.x - content.midX).rounded(), y: (place.y - content.minY).rounded(),
-                               width: nk_scene_width() * scale, height: nk_scene_height() * scale), display: true)
+                               width: nk_scene_width(core) * scale, height: nk_scene_height(core) * scale), display: true)
     }
 
     private func keepOnScreen(_ p: CGPoint, _ size: CGSize, _ screens: [CGRect]) -> CGPoint {
@@ -138,11 +139,10 @@ final class Stage {
         CGPoint(x: (p.x - window.frame.minX) / scale, y: (window.frame.maxY - p.y) / scale)
     }
 
-    /// The cats look at the pointer, wherever it is; the place is handed on and not kept. Clicks go through to whatever is
-    /// behind, except on a cat or the keyboard.
+    /// Clicks go through to whatever is behind, except on a cat or the keyboard.
     private func followPointer() {
         let at = NSEvent.mouseLocation, p = scenePoint(at)
-        if script == nil { nk_pointer(core, p.x, p.y) }
+        if script == nil { nk_look(core, p.x, p.y) }
         guard press == nil else { return }
         let through = Settings.clickThrough || nk_hit(core, p.x, p.y) == Int32(NK_HIT_NONE)
         if window.ignoresMouseEvents != through { window.ignoresMouseEvents = through }
@@ -184,7 +184,8 @@ final class Stage {
         CVDisplayLinkCreateWithActiveCGDisplays(&link)
         if let link {
             CVDisplayLinkSetOutputHandler(link) { [weak self] _, _, _, _, _ in
-                DispatchQueue.main.async { self?.frame() }
+                let beat = CACurrentMediaTime() // the main thread may be late for it
+                DispatchQueue.main.async { self?.frame(beat) }
                 return kCVReturnSuccess
             }
         }
@@ -212,15 +213,15 @@ final class Stage {
         tick()
     }
 
-    private func frame() {
-        guard lively, CACurrentMediaTime() - lastTick > 1.0 / 60 - 0.004 else { return } // 60 even on a 120 Hz screen
+    private func frame(_ beat: Double) {
+        guard lively, beat - lastBeat > 1.0 / 60 - 0.004 else { return } // 60 even on a 120 Hz screen
+        lastBeat = beat
         followPointer()
         tick()
     }
 
     private func tick() {
         let now = CACurrentMediaTime()
-        lastTick = now
         if let script {
             nk_script_play(script, core, now - started)
         } else if isPrivate != Keys.isPrivate {
@@ -228,10 +229,19 @@ final class Stage {
             nk_set_private(core, isPrivate ? 1 : 0)
             keys?.forget()
         }
-        let state = nk_tick(core, now)
-        window.scene.show(sprites(of: core), pictures) // also behind a full screen, or the last letter would stay in the picture
-        sounds.update(core, audible: !hiddenForFullscreen)
+        show(nk_tick(core, now))
         if now > nextSave { save() }
+    }
+
+    /// To a key or a click, between two frames.
+    private func answer() {
+        if !hiddenForFullscreen { show(nk_answer(core, CACurrentMediaTime())) }
+    }
+
+    private func show(_ state: Int32) {
+        window.scene.show(core, pictures) // also behind a full screen, or the last letter would stay in the picture
+        pictures.prepare(soon(of: core))
+        sounds.update(core, audible: !hiddenForFullscreen)
         if lively != (state == Int32(NK_LIVELY)) {
             lively.toggle()
             schedule()

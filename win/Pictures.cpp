@@ -38,7 +38,7 @@ ComPtr<IWICBitmapSource> Pictures::load(const std::string &path) {
 }
 
 void Pictures::describe(NekoCore *core) {
-    for (int i = 0; i < nk_image_count(); i++) {
+    for (int i = 0; i < nk_shape_count(); i++) {
         ComPtr<IWICBitmapSource> picture = load(nk_image_path(i));
         UINT w, h;
         picture->GetSize(&w, &h);
@@ -52,6 +52,14 @@ void Pictures::describe(NekoCore *core) {
 // ── The window ──
 
 Painter::~Painter() {
+    if (reader.joinable()) {
+        {
+            std::lock_guard<std::mutex> mine(turn);
+            over = true;
+        }
+        more.notify_one();
+        reader.join();
+    }
     if (memory) DeleteDC(memory);
     if (canvas) DeleteObject(canvas);
 }
@@ -71,7 +79,6 @@ void Painter::resize(int w, int h, double s) {
     canvas = fresh;
 }
 
-/// Makes the target, and every picture once at the size it has on screen.
 void Painter::connect() {
     if (!target) {
         made = 0;
@@ -81,19 +88,91 @@ void Painter::connect() {
     }
     if (made == scale) return;
     made = scale;
-    scaled.clear();
-    for (int i = 0; i < nk_image_count(); i++) {
-        ComPtr<IWICBitmapSource> picture = pictures->load(nk_image_path(i));
-        ComPtr<IWICBitmapScaler> shrunk;
-        ComPtr<ID2D1Bitmap> bitmap;
-        UINT w, h;
-        picture->GetSize(&w, &h);
-        check(pictures->wic->CreateBitmapScaler(&shrunk), L"WIC");
-        check(shrunk->Initialize(picture.Get(), std::max(1u, UINT(std::lround(w * scale))), std::max(1u, UINT(std::lround(h * scale))),
-                                WICBitmapInterpolationModeFant), L"WIC");
-        check(target->CreateBitmapFromWicBitmap(shrunk.Get(), nullptr, &bitmap), L"Direct2D");
-        scaled.push_back(bitmap);
+    open.clear();
+    coming.clear();
+    bytes = 0;
+}
+
+Painter::Read Painter::read(Pictures &from, int image, double scale) {
+    ComPtr<IWICBitmapSource> picture = from.load(nk_image_path(image));
+    ComPtr<IWICBitmapScaler> shrunk;
+    Read r;
+    r.image = image;
+    r.scale = scale;
+    picture->GetSize(&r.w, &r.h);
+    r.across = std::max(1u, UINT(std::lround(r.w * scale)));
+    r.down = std::max(1u, UINT(std::lround(r.h * scale)));
+    r.pixels.resize(size_t(r.across) * r.down * 4);
+    check(from.wic->CreateBitmapScaler(&shrunk), L"WIC");
+    check(shrunk->Initialize(picture.Get(), r.across, r.down, WICBitmapInterpolationModeFant), L"WIC");
+    check(shrunk->CopyPixels(nullptr, r.across * 4, UINT(r.pixels.size()), r.pixels.data()), L"WIC");
+    return r;
+}
+
+void Painter::keep(const Read &r) {
+    Open fresh{{nullptr, r.w, r.h}, r.pixels.size(), uses};
+    check(target->CreateBitmap({r.across, r.down}, r.pixels.data(), r.across * 4,
+                               D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96),
+                               &fresh.shown.bitmap), L"Direct2D");
+    open[r.image] = fresh;
+    bytes += fresh.bytes;
+    while (bytes > kRoom) {
+        auto oldest = std::min_element(open.begin(), open.end(), [](auto &a, auto &b) { return a.second.used < b.second.used; });
+        if (oldest->first == r.image) break;
+        bytes -= oldest->second.bytes;
+        open.erase(oldest);
     }
+}
+
+void Painter::takeIn() {
+    std::vector<Read> fresh;
+    {
+        std::lock_guard<std::mutex> mine(turn);
+        fresh.swap(ready);
+    }
+    for (const Read &r : fresh) {
+        if (r.scale != scale) continue;
+        coming.erase(r.image);
+        if (!open.count(r.image)) keep(r);
+    }
+}
+
+void Painter::prepare(NekoCore *core) {
+    const int *list;
+    int n = nk_soon(core, &list);
+    std::lock_guard<std::mutex> mine(turn);
+    const size_t each = open.empty() ? 0 : bytes / open.size(); // on the average
+    for (int i = 0; i < n && size_t(i) * each < kRoom / 4 * 3; i++) { // no more than there is room for
+        uses++;
+        auto there = open.find(list[i]);
+        if (there != open.end()) there->second.used = uses;
+        else if (coming.insert(list[i]).second) wanted.push_back({list[i], scale});
+    }
+    if (!wanted.empty()) more.notify_one();
+    if (reader.joinable()) return;
+    reader = std::thread([this] {
+        check(CoInitializeEx(nullptr, COINIT_MULTITHREADED), L"COM");
+        Pictures own;
+        std::unique_lock<std::mutex> mine(turn);
+        for (;;) {
+            more.wait(mine, [this] { return over || !wanted.empty(); });
+            if (over) return;
+            auto [image, size] = wanted.front();
+            wanted.pop_front();
+            mine.unlock();
+            Read r = read(own, image, size);
+            mine.lock();
+            ready.push_back(std::move(r));
+        }
+    });
+}
+
+Shown Painter::picture(int image) {
+    uses++;
+    if (!open.count(image)) keep(read(*pictures, image, scale));
+    Open &it = open[image];
+    it.used = uses;
+    return it.shown;
 }
 
 static void drawText(ID2D1RenderTarget *target, const NkSprite &s) {
@@ -109,7 +188,7 @@ static void drawText(ID2D1RenderTarget *target, const NkSprite &s) {
     target->DrawTextLayout({0, s.size * capitals / 2 - height.baseline}, line.Get(), paint.Get());
 }
 
-void drawSprites(ID2D1RenderTarget *target, NekoCore *core, const std::vector<ComPtr<ID2D1Bitmap>> &bitmaps, const D2D1_MATRIX_3X2_F &place) {
+void drawSprites(ID2D1RenderTarget *target, NekoCore *core, const std::function<Shown(int)> &picture, const D2D1_MATRIX_3X2_F &place) {
     const NkSprite *list;
     for (int i = 0, n = nk_sprites(core, &list); i < n; i++) {
         const NkSprite &s = list[i];
@@ -118,26 +197,25 @@ void drawSprites(ID2D1RenderTarget *target, NekoCore *core, const std::vector<Co
             drawText(target, s);
             continue;
         }
-        int w, h;
-        nk_image_size(core, s.image, &w, &h);
+        Shown shown = picture(s.image);
         target->SetTransform(D2D1::Matrix3x2F(s.a, s.b, s.c, s.d, s.tx, s.ty) *
                              *D2D1::Matrix3x2F::ReinterpretBaseType(&place));
-        target->DrawBitmap(bitmaps[size_t(s.image)].Get(), D2D1::RectF(0, 0, float(w), float(h)), s.alpha, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+        target->DrawBitmap(shown.bitmap.Get(), D2D1::RectF(0, 0, float(shown.w), float(shown.h)), s.alpha, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
     }
     target->SetTransform(D2D1::Matrix3x2F::Identity());
 }
 
 void Painter::draw(NekoCore *core, HWND window, POINT at) {
     connect();
+    takeIn();
     RECT whole{0, 0, width, height};
     check(target->BindDC(memory, &whole), L"Direct2D");
     target->BeginDraw();
     target->Clear(D2D1::ColorF(0, 0));
-    drawSprites(target.Get(), core, scaled, D2D1::Matrix3x2F::Scale(float(scale), float(scale)));
+    drawSprites(target.Get(), core, [this](int image) { return picture(image); }, D2D1::Matrix3x2F::Scale(float(scale), float(scale)));
     HRESULT hr = target->EndDraw();
     if (hr == D2DERR_RECREATE_TARGET) { // the graphics card went away; the next frame starts over
         target.Reset();
-        scaled.clear();
         return;
     }
     check(hr, L"Direct2D");
@@ -145,6 +223,7 @@ void Painter::draw(NekoCore *core, HWND window, POINT at) {
     POINT origin{};
     BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
     UpdateLayeredWindow(window, nullptr, &at, &size, memory, &origin, 0, &blend, ULW_ALPHA);
+    prepare(core);
 }
 
 // ── Today's card ──
@@ -188,15 +267,16 @@ ComPtr<IWICBitmap> Pictures::card(int64_t count) {
     NekoCore *core = nk_create(1);
     describe(core);
     nk_pose_for_card(core);
-    std::vector<ComPtr<ID2D1Bitmap>> bitmaps{size_t(nk_image_count())};
-    const NkSprite *list;
-    for (int i = 0, n = nk_sprites(core, &list); i < n; i++) {
-        int image = list[i].image;
-        if (image >= 0) check(ctx->CreateBitmapFromWicBitmap(load(nk_image_path(image)).Get(), nullptr, &bitmaps[size_t(image)]), L"Direct2D");
-    }
+    auto picture = [&](int image) {
+        ComPtr<IWICBitmapSource> file = load(nk_image_path(image));
+        Shown shown;
+        file->GetSize(&shown.w, &shown.h);
+        check(ctx->CreateBitmapFromWicBitmap(file.Get(), nullptr, &shown.bitmap), L"Direct2D");
+        return shown;
+    };
     NkRect content = nk_content(core);
     float k = float(std::min(980 / content.w, 470 / content.h)); // between the number and the strip
-    drawSprites(ctx.Get(), core, bitmaps, D2D1::Matrix3x2F::Scale(k, k) *
+    drawSprites(ctx.Get(), core, picture, D2D1::Matrix3x2F::Scale(k, k) *
                 D2D1::Matrix3x2F::Translation(side / 2 - float(content.x + content.w / 2) * k, 810 - float(content.y + content.h) * k));
     nk_destroy(core);
     check(ctx->EndDraw(), L"Direct2D");

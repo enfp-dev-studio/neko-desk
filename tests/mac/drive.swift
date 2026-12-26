@@ -66,33 +66,34 @@ func click(_ p: CGPoint) async {
 /// Where things are in it, 0...1 from the top left, read from assets/motion.json. There is one cat, as on the first launch.
 enum Scene {
     private static let motion = try! JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: "assets/motion.json"))) as! [String: Any]
-    private static let places = motion["places"] as! [String: [Double]]
-    private static func number(_ path: String) -> Double {
-        path.split(separator: ".").reduce(motion as Any) { at, name in
-            Int(name).map { (at as! [Any])[$0] } ?? (at as! [String: Any])[String(name)]!
-        } as! Double
+    private static let board = (motion["boards"] as! [[String: Any]])[0], size = board["scene"] as! [Double]
+    /// Of a picture and its place, as they stand there.
+    private static func frame(_ picture: Any, _ at: Any) -> CGRect {
+        let image = NSImageRep(contentsOfFile: "assets/\((motion["pictures"] as! [String])[picture as! Int]).png")!, at = at as! [Double]
+        return CGRect(x: at[0] / size[0], y: at[1] / size[1], width: Double(image.pixelsWide) / size[0], height: Double(image.pixelsHigh) / size[1])
     }
-    private static func point(_ x: Double, _ y: Double) -> CGPoint { // on the cat's own square
-        CGPoint(x: (number("scene.middle.0") + x) / number("scene.w"), y: (number("scene.middle.1") + y) / number("scene.h"))
+    private static let sitting = pose { $0[0] }, lying = pose { $0[0] + $0[1] - 1 }
+    private static func pose(_ which: ([Int]) -> Int) -> CGRect {
+        let cat = (motion["cats"] as! [String: Any])["cheese"] as! [String: Any], cel = (motion["cels"] as! [[Any]])[which(cat["rest"] as! [Int])]
+        // The pictures are placed for the seat it has among all three.
+        let seats = motion["places"] as! [[Double]], own = seats[(motion["from_left"] as! [String]).firstIndex(of: "cheese")!], at = cel[2] as! [Double]
+        return frame(cel[1], [at[0] + seats[0][0] - own[0], at[1] + seats[0][1] - own[1]])
     }
-    /// The cat and its keyboard, without the room around them.
-    static let content = ["keyboard/base", "cheese/sit/body", "cheese/sit/head", "cheese/lie/body", "cheese/lie/head"].map { "scene/" + $0 }.reduce(CGRect.null) { all, name in
-        let place = places[name]!, picture = NSImageRep(contentsOfFile: "assets/\(name).png")!
-        return all.union(CGRect(origin: point(place[0], place[1]),
-                                size: CGSize(width: Double(picture.pixelsWide) / number("scene.w"), height: Double(picture.pixelsHigh) / number("scene.h"))))
-    }
+    private static let base = board["base"] as! [Any]
+    /// The cat and the keyboard, without the room around them.
+    static let content = frame(base[0], base[1]).union(sitting).union(lying)
     static func content(in window: CGRect) -> CGRect { place(content, in: window) }
     static func place(_ r: CGRect, in window: CGRect) -> CGRect {
         CGRect(x: window.minX + r.minX * window.width, y: window.minY + r.minY * window.height, width: r.width * window.width, height: r.height * window.height)
     }
     /// The cat is here whether it sits or lies.
-    static let cat = point(number("cats.cheese.lie.eyes.0"), number("cats.cheese.lie.eyes.1"))
-    /// And here, on the forehead, only while it sits.
-    static let forehead = point(number("cats.cheese.sit.eyes.0"), number("cats.cheese.sit.eyes.1") - 45)
-    /// Under the paw on each of the keys: nothing moves there but paws and keys, not even when the cat breathes. (Its arms do, further up.)
-    static let keys = (0..<3).map { key -> CGRect in
-        let from = point(number("cats.cheese.feet.\(key).0") - 28, number("cats.cheese.feet.\(key).1") + 8), to = point(number("cats.cheese.feet.\(key).0") + 28, number("cats.cheese.feet.\(key).1") + 24)
-        return CGRect(x: from.x, y: from.y, width: to.x - from.x, height: to.y - from.y)
+    static let cat = CGPoint(x: lying.midX, y: lying.midY)
+    /// And here, behind it, only while it lies.
+    static let behind = CGPoint(x: 740 / size[0], y: 549 / size[1])
+    /// The lower front of each key, where no paw or letter comes.
+    static let keys = (motion["keys"] as! [[String: Any]]).prefix(3).map { key -> CGRect in
+        let all = frame(key["cap"]!, key["at"]!)
+        return CGRect(x: all.minX + all.width * 0.35, y: all.minY + all.height * 0.8, width: all.width * 0.3, height: all.height * 0.15)
     }
 }
 
@@ -129,7 +130,11 @@ func clickButton(_ title: String) -> Bool {
         while let element = under, ![kAXPopoverRole, kAXWindowRole].contains(get(element, kAXRoleAttribute) as? String) {
             under = get(element, kAXParentAttribute).map { $0 as! AXUIElement }
         }
-        if let under, let button = find(in: under) { return AXUIElementPerformAction(button, kAXPressAction as CFString) == .success }
+        if let under, let button = find(in: under) {
+            let answer = AXUIElementPerformAction(button, kAXPressAction as CFString)
+            print("   pressed, answer", answer.rawValue)
+            return answer == .success || answer == .cannotComplete // the app may quit at the press, as it does to reopen
+        }
     }
     return false
 }
@@ -185,8 +190,8 @@ func measure(film: String, into result: String) async throws {
     func rect(_ name: String) -> CGRect { let v = results[name] as! [Double]; return CGRect(x: v[0], y: v[1], width: v[2], height: v[3]) }
     let cats = rect("window at"), marks = rect("squares at"), screen = rect("screen")
     let filmed = cats.intersection(screen) // the empty edges of the window may be outside
-    let underPaws = Scene.keys.map { Scene.place($0, in: cats) }
-    let forehead = CGPoint(x: cats.minX + cats.width * Scene.forehead.x, y: cats.minY + cats.height * Scene.forehead.y)
+    let fronts = Scene.keys.map { Scene.place($0, in: cats) }
+    let behind = CGPoint(x: cats.minX + cats.width * Scene.behind.x, y: cats.minY + cats.height * Scene.behind.y)
 
     let asset = AVURLAsset(url: URL(fileURLWithPath: film))
     let track = try await asset.loadTracks(withMediaType: .video)[0]
@@ -231,10 +236,10 @@ func measure(film: String, into result: String) async throws {
         let isWhite = colour(marks.minX + marks.width * 0.25, marks.midY).1 > 128
         if isWhite != beat { pressed.append((t, near)) }
         beat = isWhite
-        let there = colour(forehead.x, forehead.y), plain = colour(filmed.minX + 3, filmed.minY + 3)
-        let sits = abs(there.0 - plain.0) + abs(there.1 - plain.1) + abs(there.2 - plain.2) > 60
+        let there = colour(behind.x, behind.y), plain = colour(filmed.minX + 3, filmed.minY + 3)
+        let sits = abs(there.0 - plain.0) + abs(there.1 - plain.1) + abs(there.2 - plain.2) <= 60
         if poses.last?.sits != sits { poses.append((t, sits, near)) }
-        let all = green(filmed, every: 2), some = underPaws.flatMap { green($0, every: 1) }
+        let all = green(filmed, every: 2), some = fronts.flatMap { green($0, every: 1) }
         if differs(some, lastKeys) { keys.append(t) }
         if differs(all, last) { anything.append(t) }
         frames.append(t)

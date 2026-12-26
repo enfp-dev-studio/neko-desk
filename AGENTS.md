@@ -1,12 +1,12 @@
 # Neko Desk
 
-One to three cats on the desktop, each with a small keyboard, knead along with your typing: sitting while it is slow, lying down when it is fast. Native macOS and Windows apps, one C++ core.
+One to three cats on the desktop, at one keyboard of nine large keys, three to a cat, type along with you: sitting while it is slow, lying down when it is fast. Native macOS and Windows apps, one C++ core.
 
 ## Layout
-- `core/` C++17, no platform code. Decides everything the cats do and returns a list of pictures with matrices, and of words. `keys.cpp` tells which part of the real keyboard a key code is in; the cats have one large key for each part.
+- `core/` C++17, no platform code. Decides everything the cats do and returns a list of pictures with matrices, and of words. `keys.cpp` tells which part of the real keyboard a key code is in; the cats have one large key for each part, from left to right.
 - `mac/` AppKit: window, key listening, drawing, menu, settings.
 - `win/` Win32 and Direct2D: the same for Windows 10 (1809) or later, as one program file with everything inside.
-- `assets/` artwork and sounds. `scene/` has the keyboard and the pieces of each cat: head, body and face for its two poses, and one foreleg for both. Nothing about them is in the code: `motion.json` tells where each piece goes and what lies over what, where the eyes, shoulders and paws are, how far a key goes down, which part of the real keyboard it stands for, and where the cats are in the window; the build turns it into `build/motion_data.h`.
+- `assets/` artwork and sounds. `scene/` has the keyboard and one picture of a whole cat for every step of what it does: resting and pressing each of its keys, sitting, lying and on the way between, with others to leave from while it lies. Blinking, yawning, smiling and looking at the pointer are small pictures of the face over a cat that sits. There are more than a thousand, so an app opens them a little before they are drawn (`nk_soon`) and keeps only the last few. Nothing about them is in the code: `motion.json` tells where each picture goes, which steps a press has, how far a key goes down with each, and which part of the real keyboard it stands for; the build turns it into `build/motion_data.h`. On the Mac `tools/pack_cels.py` puts the pictures into one file inside the app, `scene.cels`, that opens in a fraction of the time.
 - `site/` the introduction page: `tools/make_site.py build/site` writes it in three languages. It loads nothing from other places.
 - `tests/` core checks and the real-input run used by GitHub Actions.
 

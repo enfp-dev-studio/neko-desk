@@ -104,7 +104,7 @@ final class Windows: NSObject {
 
     func showToday() {
         stage.save()
-        let image = Card.draw(count: Settings.today.count, pictures: stage.pictures)
+        let image = Card.draw(count: Settings.today.count)
         card = image
         let picture = NSImageView(image: NSImage(cgImage: image, size: NSSize(width: 400, height: 400)))
         let save = NSButton(title: text(NK_T_SAVE), target: self, action: #selector(saveCard))

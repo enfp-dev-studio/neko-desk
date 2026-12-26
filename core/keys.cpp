@@ -4,8 +4,8 @@
 
 const float kColumn[SPOTS] = {
     0.5f, 1.5f, 2.5f, 3.5f, 4.5f, 5.5f, 6.5f, 7.5f, 8.5f, 9.5f, 10.6f,
-    0.6f, 1.75f, 2.75f, 3.75f, 4.75f, 5.75f, 6.75f, 7.75f, 8.75f, 10.25f,
-    0.4f, 1.25f, 2.25f, 3.25f, 4.25f, 5.25f, 6.25f, 7.25f, 8.25f, 9.25f, 10.5f,
+    0.6f, 1.75f, 2.75f, 3.75f, 4.75f, 5.75f, 6.75f, 7.75f, 8.75f, 9.75f, 10.75f,
+    0.4f, 1.25f, 2.25f, 3.25f, 4.25f, 5.25f, 6.25f, 7.25f, 8.25f, 9.25f, 10.25f, 11,
     1.25f, 5.6f, 10,
 };
 
@@ -27,14 +27,14 @@ constexpr Entry kMac[] = {
     {0x7A, AT_Q}, {0x78, AT_W}, {0x63, AT_E}, {0x76, AT_R}, {0x60, AT_T}, {0x61, AT_Y}, {0x62, AT_U}, {0x64, AT_I}, {0x65, AT_O}, {0x6D, AT_P}, {0x67, AT_P}, {0x6F, AT_P},
     {0x69, AT_P}, {0x6B, AT_P}, {0x71, AT_P}, {0x6A, AT_P}, {0x40, AT_P}, {0x4F, AT_P}, {0x50, AT_P}, {0x5A, AT_P},
     // escape, tab, caps lock; [ ] \ and yen; ; '; / and the Japanese underscore
-    {0x35, AT_Q}, {0x30, AT_Q}, {0x39, AT_A}, {0x21, AT_P}, {0x1E, AT_P}, {0x2A, AT_P}, {0x5D, AT_P}, {0x29, AT_L}, {0x27, AT_L}, {0x2C, AT_DOT}, {0x5E, AT_DOT},
+    {0x35, AT_Q}, {0x30, AT_Q}, {0x39, AT_A}, {0x21, AT_P}, {0x1E, AT_P}, {0x2A, AT_P}, {0x5D, AT_P}, {0x29, AT_SEMICOLON}, {0x27, AT_SEMICOLON}, {0x2C, AT_SLASH}, {0x5E, AT_SLASH},
     // shift, then what is left and right of the space bar
     {0x38, AT_SHIFT}, {0x3C, AT_SHIFT_R}, {0x3B, AT_PAW}, {0x3A, AT_PAW}, {0x37, AT_PAW}, {0x3F, AT_PAW}, {0x36, AT_PAW_R}, {0x3D, AT_PAW_R}, {0x3E, AT_PAW_R}, {0x68, AT_PAW_R},
     // arrows, help, home, end, page up, page down, menu
     {0x7B, AT_PAW_R}, {0x7C, AT_PAW_R}, {0x7D, AT_PAW_R}, {0x7E, AT_PAW_R}, {0x72, AT_PAW_R}, {0x73, AT_PAW_R}, {0x77, AT_PAW_R}, {0x74, AT_PAW_R}, {0x79, AT_PAW_R}, {0x6E, AT_PAW_R},
     // keypad: clear = / *, 7 8 9 -, 4 5 6 +, 1 2 3, 0 . and the Japanese comma
-    {0x47, AT_I}, {0x51, AT_O}, {0x4B, AT_P}, {0x43, AT_P}, {0x59, AT_I}, {0x5B, AT_O}, {0x5C, AT_P}, {0x4E, AT_P}, {0x56, AT_J}, {0x57, AT_K}, {0x58, AT_L}, {0x45, AT_L},
-    {0x53, AT_M}, {0x54, AT_COMMA}, {0x55, AT_DOT}, {0x52, AT_PAW_R}, {0x41, AT_PAW_R}, {0x5F, AT_PAW_R},
+    {0x47, AT_I}, {0x51, AT_O}, {0x4B, AT_P}, {0x43, AT_P}, {0x59, AT_I}, {0x5B, AT_O}, {0x5C, AT_P}, {0x4E, AT_P}, {0x56, AT_K}, {0x57, AT_L}, {0x58, AT_SEMICOLON}, {0x45, AT_P},
+    {0x53, AT_COMMA}, {0x54, AT_DOT}, {0x55, AT_SLASH}, {0x52, AT_PAW_R}, {0x41, AT_PAW_R}, {0x5F, AT_PAW_R},
 };
 
 // Set 1 scan codes, "Keyboard Input Overview" in the Windows documentation.
@@ -49,12 +49,12 @@ constexpr Entry kWindows[] = {
     {0x3B, AT_Q}, {0x3C, AT_W}, {0x3D, AT_E}, {0x3E, AT_R}, {0x3F, AT_T}, {0x40, AT_Y}, {0x41, AT_U}, {0x42, AT_I}, {0x43, AT_O}, {0x44, AT_P}, {0x57, AT_P}, {0x58, AT_P},
     {0x64, AT_P}, {0x65, AT_P}, {0x66, AT_P}, {0x67, AT_P}, {0x68, AT_P}, {0x69, AT_P}, {0x6A, AT_P}, {0x6B, AT_P}, {0x6C, AT_P}, {0x6D, AT_P}, {0x6E, AT_P}, {0x76, AT_P},
     // escape, ` and hankaku/zenkaku, tab, caps lock; [ ] \ and yen; ; '; / and the Japanese backslash; the extra key by the left shift
-    {0x01, AT_Q}, {0x29, AT_Q}, {0x0F, AT_Q}, {0x3A, AT_A}, {0x1A, AT_P}, {0x1B, AT_P}, {0x2B, AT_P}, {0x7D, AT_P}, {0x27, AT_L}, {0x28, AT_L}, {0x35, AT_DOT}, {0x73, AT_DOT}, {0x56, AT_Z},
+    {0x01, AT_Q}, {0x29, AT_Q}, {0x0F, AT_Q}, {0x3A, AT_A}, {0x1A, AT_P}, {0x1B, AT_P}, {0x2B, AT_P}, {0x7D, AT_P}, {0x27, AT_SEMICOLON}, {0x28, AT_SEMICOLON}, {0x35, AT_SLASH}, {0x73, AT_SLASH}, {0x56, AT_Z},
     // shift; control, alt, muhenkan; henkan, kana, hangul, hanja
     {0x2A, AT_SHIFT}, {0x36, AT_SHIFT_R}, {0x1D, AT_PAW}, {0x38, AT_PAW}, {0x7B, AT_PAW}, {0x79, AT_PAW_R}, {0x70, AT_PAW_R}, {0x72, AT_PAW_R}, {0x71, AT_PAW_R},
     // scroll lock; keypad: num lock *, 7 8 9 -, 4 5 6 +, 1 2 3, 0 . = and the Brazilian comma
-    {0x46, AT_P}, {0x45, AT_I}, {0x37, AT_P}, {0x47, AT_I}, {0x48, AT_O}, {0x49, AT_P}, {0x4A, AT_P}, {0x4B, AT_J}, {0x4C, AT_K}, {0x4D, AT_L}, {0x4E, AT_L},
-    {0x4F, AT_M}, {0x50, AT_COMMA}, {0x51, AT_DOT}, {0x52, AT_PAW_R}, {0x53, AT_PAW_R}, {0x59, AT_P}, {0x7E, AT_PAW_R},
+    {0x46, AT_P}, {0x45, AT_I}, {0x37, AT_P}, {0x47, AT_I}, {0x48, AT_O}, {0x49, AT_P}, {0x4A, AT_P}, {0x4B, AT_K}, {0x4C, AT_L}, {0x4D, AT_SEMICOLON}, {0x4E, AT_P},
+    {0x4F, AT_COMMA}, {0x50, AT_DOT}, {0x51, AT_SLASH}, {0x52, AT_PAW_R}, {0x53, AT_PAW_R}, {0x59, AT_P}, {0x7E, AT_PAW_R},
 };
 // The same with the E0 prefix: keypad enter and /, delete, print screen, pause; right control and alt, Windows and menu
 // keys; insert, home, end, page up, page down, arrows.
@@ -99,8 +99,8 @@ template <size_t N> Spot find(const Entry (&table)[N], int code) {
 Spot spotForCharacter(char c) {
     static const char *const typed[SPOTS] = {
         "qQ1!`~\t", "wW2@", "eE3#", "rR4$", "tT5%", "yY6^", "uU7&", "iI8*", "oO9(", "pP0)-_=+[{]}\\|", "\b",
-        "aA", "sS", "dD", "fF", "gG", "hH", "jJ", "kK", "lL;:'\"", "\n",
-        "", "zZ", "xX", "cC", "vV", "bB", "nN", "mM", ",<", ".>/?", "",
+        "aA", "sS", "dD", "fF", "gG", "hH", "jJ", "kK", "lL", ";:'\"", "\n",
+        "", "zZ", "xX", "cC", "vV", "bB", "nN", "mM", ",<", ".>", "/?", "",
         "", " ", "",
     };
     for (int i = 0; c && i < SPOTS; i++)
@@ -112,15 +112,11 @@ Spot spotForMac(int keycode, int keyboard) {
     // The keys left of 1 and left of Z swap their codes on European keyboards.
     if (keycode == 0x32) return keyboard == NK_ISO ? AT_Z : AT_Q;
     if (keycode == 0x0A) return keyboard == NK_ISO ? AT_Q : AT_Z;
-    if (keycode == 0x2A && keyboard != NK_ANSI) return AT_L; // beside enter in the middle row there
+    if (keycode == 0x2A && keyboard != NK_ANSI) return AT_SEMICOLON; // beside enter in the middle row there
     if (keycode == 0x66) return keyboard == NK_JIS ? AT_PAW : AT_PAW_R; // eisu, or hanja on Korean keyboards
     return find(kMac, keycode);
 }
 Spot spotForWindows(int scancode, int e0) { return e0 ? find(kWindowsE0, scancode) : find(kWindows, scancode); }
-
-static int catsKey(Spot spot) { return spot == NO_SPOT ? NK_KEY_NONE : catsKeyAt(kColumn[spot]); }
-extern "C" int nk_key_for_mac(int keycode, int keyboard) { return catsKey(spotForMac(keycode, keyboard)); }
-extern "C" int nk_key_for_windows(int scancode, int e0) { return catsKey(spotForWindows(scancode, e0)); }
 
 extern "C" const char *nk_key_name_for_mac(int keycode, int keyboard) {
     if (keycode == 0x66) return keyboard == NK_JIS ? "英数" : "한자";

@@ -5,13 +5,15 @@ import Carbon.HIToolbox
 /// It listens through the system's listen-only event tap, and only once Input Monitoring is allowed for this app.
 /// A key code is turned into one of the cats' few keys and what it shows on arrival, and goes no further than `listen`.
 final class Keys {
+    private let core: OpaquePointer
     private let onKey: (_ key: Int32, _ down: Bool, _ shows: String?) -> Void
     private let onLost: () -> Void
     private var tap: CFMachPort?
     private var modifiers: Set<Int> = [] // the ones that are down; the system only says that something about them changed
 
     /// `onLost`: some releases may have been missed.
-    init(onKey: @escaping (Int32, Bool, String?) -> Void, onLost: @escaping () -> Void) {
+    init(core: OpaquePointer, onKey: @escaping (Int32, Bool, String?) -> Void, onLost: @escaping () -> Void) {
+        self.core = core
         self.onKey = onKey
         self.onLost = onLost
         Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [unowned self] _ in start() } // allowed later, or stopped by the system
@@ -52,7 +54,7 @@ final class Keys {
         guard event.getIntegerValueField(.keyboardEventAutorepeat) == 0, !Keys.isPrivate else { return }
         let code = Int(event.getIntegerValueField(.keyboardEventKeycode))
         let keyboard = event.getIntegerValueField(.keyboardEventKeyboardType), shape = Keys.shape(ofKeyboard: keyboard)
-        let key = nk_key_for_mac(Int32(code), shape)
+        let key = nk_key_for_mac(core, Int32(code), shape)
         let name = nk_key_name_for_mac(Int32(code), shape).map { String(cString: $0) }
         guard type == .flagsChanged else {
             guard type == .keyDown, Settings.letters else { return onKey(key, type == .keyDown, nil) }

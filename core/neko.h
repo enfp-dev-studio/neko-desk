@@ -30,44 +30,48 @@ typedef struct {
 NekoCore *nk_create(uint32_t seed);
 void nk_destroy(NekoCore *);
 
-// Pictures. The app loads each path (relative to assets/) and hands back its size and alpha channel.
+// Pictures, by paths relative to assets/. There is one of a whole cat for everything it does, too many to keep them all open:
+// the app opens one when it is drawn, and better a little before.
 int nk_image_count(void);
 const char *nk_image_path(int image);
+int nk_shape_count(void); // the first so many: the app opens these at the start, and hands over their size and alpha channel
 void nk_set_image(NekoCore *, int image, int w, int h, const uint8_t *alpha, int stride);
-void nk_image_size(const NekoCore *, int image, int *w, int *h);
+int nk_soon(NekoCore *, const int **images); // what the next frames will show or may, the nearest first; good until the next call
 
-double nk_scene_width(void);
-double nk_scene_height(void);
+double nk_scene_width(const NekoCore *);  // the fewer cats there are, the smaller
+double nk_scene_height(const NekoCore *);
 double nk_points_per_px(void);        // at normal size
 NkRect nk_content(const NekoCore *);  // cats and keyboards, without the room around them
 
 void nk_set_cats(NekoCore *, int mask); // bit per breed, at least one
 void nk_set_rest_speed(NekoCore *, double speed);
 
-// Keys. The cats have a few large keys, and each stands for a part of the real keyboard, from left to right. An app turns
-// a key code into one of them at once and forgets the code. The core never writes, logs or lists what was typed.
-enum { NK_KEY_NONE = -1, NK_KEYS = 3 };
+// Keys. Every cat has three large ones, in one keyboard for all that are there, and each stands for a part of the real one,
+// from left to right. An app turns a key code into one of them at once and forgets the code. The core never writes, logs or
+// lists what was typed.
+enum { NK_KEY_NONE = -1, NK_KEYS = 9 };              // 0 to 2 are the first cat's from the left, and so on, whoever is there
 enum { NK_ANSI, NK_ISO, NK_JIS };                    // how the real keyboard is built
-int nk_key_for_mac(int keycode, int keyboard);       // virtual key code; NK_KEY_NONE for volume keys and the like
-int nk_key_for_windows(int scancode, int e0);        // set 1 scan code, with or without the E0 prefix
+int nk_key_for_mac(const NekoCore *, int keycode, int keyboard); // virtual key code; NK_KEY_NONE for volume keys and the like
+int nk_key_for_windows(const NekoCore *, int scancode, int e0);  // set 1 scan code, with or without the E0 prefix
 const char *nk_key_name_for_mac(int keycode, int keyboard); // what to show for a key that types no letter, or NULL
 const char *nk_key_name_for_windows(int scancode, int e0);
 // Leave out the repeats of a held key. `shows` pops up in front of the keyboard and is dropped again; NULL shows nothing.
 void nk_key(NekoCore *, int key, int down, const char *shows);
 void nk_set_letters(NekoCore *, int on);             // whether they do; they do to begin with
-void nk_release_keys(NekoCore *);                    // after losing track of which keys are down
+void nk_release_keys(NekoCore *);                    // after losing track of which keys are down; choosing other cats does it, too
 void nk_set_private(NekoCore *, int on);             // a password is being typed: eyes shut, no key moves
 
-// The person's own mouse, wherever it is. Used the same way: only for what the cats do next.
-void nk_pointer(NekoCore *, double x, double y);      // in scene units, from the top left of the scene; the cats look there
-void nk_click(NekoCore *);                            // a paw taps a key once
+void nk_click(NekoCore *);                           // of the person's own mouse, wherever it is: a paw taps a key once
 
 int nk_tick(NekoCore *, double now); // returns NK_STILL, NK_SLOW or NK_LIVELY
+// Right after a key or a click, without waiting for the next frame: the paw sets out now, and the next frame moves the key.
+int nk_answer(NekoCore *, double now);
 int nk_sprites(NekoCore *, const NkSprite **out);
 
 // Pointer over the cats' window, in scene units.
 int nk_hit(const NekoCore *, double x, double y);
 void nk_hover(NekoCore *, double x, double y); // rubbing a cat pets it
+void nk_look(NekoCore *, double x, double y);  // wherever the pointer is, also far from the window: sitting cats look there
 void nk_pet(NekoCore *, int breed);
 
 // Sounds to start since the last call (path relative to assets/), or NULL.
@@ -78,7 +82,7 @@ int nk_purring(const NekoCore *);
 void nk_load_today(NekoCore *, int day, int64_t count);
 int nk_today(const NekoCore *, int64_t *count);
 
-// Every cat awake and smiling, one of them pressing a key: the picture on the daily card.
+// Every cat awake, one of them pressing a key: the picture on the daily card.
 void nk_pose_for_card(NekoCore *);
 
 // Nearest place for a w*h box that is fully on one of the screens.
@@ -88,9 +92,9 @@ void nk_keep_on_screen(double *x, double *y, double w, double h, const NkRect *s
 //   type <at s> <per second> <text>    \n is enter, \b is backspace
 //   keys <from s> <to s> <per second>  any words
 //   click <at s>                       a mouse button
-//   look <at s> <x> <y>                the pointer goes there, in scene units
 //   private <from s> <to s>            a password field
 //   pet <at s> <breed>
+//   look <at s> <x> <y>                where the pointer is, in scene units
 typedef struct NkScript NkScript;
 NkScript *nk_script(const char *text);
 void nk_script_free(NkScript *);

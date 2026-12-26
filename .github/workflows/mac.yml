@@ -18,9 +18,6 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Stand-in pictures until the real ones are in
-        if: hashFiles('assets/motion.json') == ''
-        run: pip3 install --break-system-packages pillow && python3 tests/placeholder_art.py
       - name: Core checks
         run: ./tests/run.sh
       - name: Build

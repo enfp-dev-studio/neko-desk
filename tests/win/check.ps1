@@ -69,21 +69,27 @@ public static class Win {
 '@
 [void][Win]::SetProcessDPIAware()
 # Where things are in the window, 0..1 from the top left, with one cat as on the first launch: the cat whether it sits or lies,
-# under the paw on each of the keys, where nothing moves but paws and keys (further up its arms do, when it breathes), and all
-# that can be seen.
+# the lower front of each key, where no paw or letter comes, and all that can be seen.
 $motion = Get-Content (Join-Path $PSScriptRoot '../../assets/motion.json') -Raw | ConvertFrom-Json
-$middleX, $middleY = $motion.scene.middle
-$faceX = ($middleX + $motion.cats.cheese.lie.eyes[0]) / $motion.scene.w
-$faceY = ($middleY + $motion.cats.cheese.lie.eyes[1]) / $motion.scene.h
-$underPaws = $motion.cats.cheese.feet | ForEach-Object {
-    [pscustomobject]@{ X = ($middleX + $_[0] - 28) / $motion.scene.w; Y = ($middleY + $_[1] + 8) / $motion.scene.h; W = 56 / $motion.scene.w; H = 16 / $motion.scene.h }
+$board = $motion.boards[0]
+function Place($picture, $at) {
+    $image = [System.Drawing.Image]::FromFile((Resolve-Path (Join-Path $PSScriptRoot "../../assets/$($motion.pictures[$picture]).png")))
+    $w, $h = $board.scene
+    [pscustomobject]@{ Left = $at[0] / $w; Top = $at[1] / $h; Right = ($at[0] + $image.Width) / $w; Bottom = ($at[1] + $image.Height) / $h }
+    $image.Dispose()
 }
-$seen = 'scene/keyboard/base', 'scene/cheese/sit/body', 'scene/cheese/sit/head', 'scene/cheese/lie/body', 'scene/cheese/lie/head' | ForEach-Object {
-    $picture = [System.Drawing.Image]::FromFile((Resolve-Path (Join-Path $PSScriptRoot "../../assets/$_.png")))
-    $x = $middleX + $motion.places.$_[0]; $y = $middleY + $motion.places.$_[1]
-    [pscustomobject]@{ Left = $x / $motion.scene.w; Top = $y / $motion.scene.h; Right = ($x + $picture.Width) / $motion.scene.w; Bottom = ($y + $picture.Height) / $motion.scene.h }
-    $picture.Dispose()
+$rest = $motion.cats.cheese.rest
+$sitting = $motion.cels[$rest[0]]; $lying = $motion.cels[$rest[0] + $rest[1] - 1]
+$seat = $motion.places[0]; $own = $motion.places[[array]::IndexOf($motion.from_left, 'cheese')] # the pictures are placed for its seat among all three
+function Moved($at) { ($at[0] + $seat[0] - $own[0]), ($at[1] + $seat[1] - $own[1]) }
+$cat = Place $lying[1] (Moved $lying[2])
+$faceX = ($cat.Left + $cat.Right) / 2; $faceY = ($cat.Top + $cat.Bottom) / 2
+$fronts = $motion.keys[0..2] | ForEach-Object {
+    $cap = Place $_.cap $_.at
+    $wide = $cap.Right - $cap.Left; $high = $cap.Bottom - $cap.Top
+    [pscustomobject]@{ X = $cap.Left + $wide * 0.35; Y = $cap.Top + $high * 0.8; W = $wide * 0.3; H = $high * 0.15 }
 }
+$seen = @($cat, (Place $sitting[1] (Moved $sitting[2])), (Place $board.base[0] $board.base[1]))
 $seenLeft = ($seen.Left | Measure-Object -Minimum).Minimum; $seenTop = ($seen.Top | Measure-Object -Minimum).Minimum
 $seenRight = ($seen.Right | Measure-Object -Maximum).Maximum; $seenBottom = ($seen.Bottom | Measure-Object -Maximum).Maximum
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -173,7 +179,7 @@ $r = CatsAt
 $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
 function Watch([string[]]$what, [switch]$Whole) { # the keys of the cats, or all there is; our own window keeps working meanwhile
     $info = [System.Diagnostics.ProcessStartInfo]@{ FileName = $watcher; RedirectStandardOutput = $true; CreateNoWindow = $true }
-    $parts = $Whole ? "$($r.Left),$($r.Top),$w,$h" : (($underPaws | ForEach-Object { "$($r.Left + [int]($w * $_.X)),$($r.Top + [int]($h * $_.Y)),$([int]($w * $_.W)),$([int]($h * $_.H))" }) -join ';')
+    $parts = $Whole ? "$($r.Left),$($r.Top),$w,$h" : (($fronts | ForEach-Object { "$($r.Left + [int]($w * $_.X)),$($r.Top + [int]($h * $_.Y)),$([int]($w * $_.W)),$([int]($h * $_.H))" }) -join ';')
     @($parts) + $what | ForEach-Object { $info.ArgumentList.Add("$_") }
     $p = [System.Diagnostics.Process]::Start($info)
     $said = $p.StandardOutput.ReadToEndAsync()
@@ -200,10 +206,10 @@ Write-Host "     all of the cat, typing 15 a second: $([int]($whole.Count / 4)) 
 
 # A key that comes up where no app is told, as on the lock screen.
 function KeysNow {
-    $size = [System.Drawing.Size]::new([int]($w * $underPaws[0].W), [int]($h * $underPaws[0].H))
-    $picture = [System.Drawing.Bitmap]::new($size.Width, $size.Height * $underPaws.Count)
+    $size = [System.Drawing.Size]::new([int]($w * $fronts[0].W), [int]($h * $fronts[0].H))
+    $picture = [System.Drawing.Bitmap]::new($size.Width, $size.Height * $fronts.Count)
     $g = [System.Drawing.Graphics]::FromImage($picture)
-    foreach ($i in 0..($underPaws.Count - 1)) { $g.CopyFromScreen($r.Left + [int]($w * $underPaws[$i].X), $r.Top + [int]($h * $underPaws[$i].Y), 0, $size.Height * $i, $size) }
+    foreach ($i in 0..($fronts.Count - 1)) { $g.CopyFromScreen($r.Left + [int]($w * $fronts[$i].X), $r.Top + [int]($h * $fronts[$i].Y), 0, $size.Height * $i, $size) }
     $bytes = [System.IO.MemoryStream]::new()
     $picture.Save($bytes, [System.Drawing.Imaging.ImageFormat]::Bmp)
     $g.Dispose(); $picture.Dispose()

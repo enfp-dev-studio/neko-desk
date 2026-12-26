@@ -16,9 +16,6 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Stand-in pictures until the real ones are in
-        if: hashFiles('assets/motion.json') == ''
-        run: pip install pillow && python tests/placeholder_art.py
       - name: Build
         run: cmake -S win -B build/win && cmake --build build/win --config Release --target NekoDesk letters frames watch rules
       - name: The rules the cats follow

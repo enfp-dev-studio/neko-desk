@@ -12,8 +12,12 @@
 
 #include <array>
 #include <atomic>
+#include <condition_variable>
+#include <deque>
 #include <functional>
 #include <map>
+#include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -66,7 +70,13 @@ struct Pictures {
 };
 extern Pictures *pictures;
 
-// Draws the core's list into a see-through window.
+struct Shown {
+    ComPtr<ID2D1Bitmap> bitmap;
+    UINT w = 0, h = 0; // of the picture as shipped
+};
+void drawSprites(ID2D1RenderTarget *target, NekoCore *core, const std::function<Shown(int)> &picture, const D2D1_MATRIX_3X2_F &place);
+
+// Draws the core's list into a see-through window. Of the pictures only those in use, and the last few, are open.
 class Painter {
 public:
     void resize(int w, int h, double scale); // scene px -> window px
@@ -74,15 +84,40 @@ public:
     ~Painter();
 
 private:
+    struct Read { // a picture at the size it has on screen
+        int image = 0;
+        double scale = 0;
+        UINT w = 0, h = 0, across = 0, down = 0;
+        std::vector<uint8_t> pixels;
+    };
+    struct Open {
+        Shown shown;
+        size_t bytes;
+        uint64_t used;
+    };
+    static constexpr size_t kRoom = 96 << 20; // what stays open
+    static Read read(Pictures &from, int image, double scale);
     void connect();
+    void keep(const Read &read);
+    void takeIn();                 // what has been read meanwhile
+    void prepare(NekoCore *core);  // has the pictures for the frames to come read in the background
+    Shown picture(int image);
     ComPtr<ID2D1DCRenderTarget> target;
-    std::vector<ComPtr<ID2D1Bitmap>> scaled;
+    std::map<int, Open> open;
+    std::set<int> coming;
+    size_t bytes = 0;
+    uint64_t uses = 0;
+    std::thread reader;
+    std::mutex turn; // for the four below
+    std::condition_variable more;
+    std::deque<std::pair<int, double>> wanted; // picture, scale
+    std::vector<Read> ready;
+    bool over = false;
     HDC memory = nullptr;
     HBITMAP canvas = nullptr;
     int width = 0, height = 0;
     double scale = 0, made = 0;
 };
-void drawSprites(ID2D1RenderTarget *target, NekoCore *core, const std::vector<ComPtr<ID2D1Bitmap>> &bitmaps, const D2D1_MATRIX_3X2_F &place);
 
 // ── Letters.cpp ── what a key types in the window in front, in UTF-8; empty when that is nothing to see
 std::string typedBy(int scan, int e0, bool shift);
@@ -117,8 +152,9 @@ private:
     void layOut();
     void key(const RAWKEYBOARD &);
     void letGo();
-    void lookAtPointer();
     void tick();
+    void answer();
+    void show(int state);
     void drag();
     void release();
     bool covered() const;
@@ -128,7 +164,7 @@ private:
     NekoCore *core = nullptr;
     NkScript *script = nullptr;
     Painter painter;
-    double scale = 1, started = 0, lastTick = 0, nextSave = 0, nextCheck = 0;
+    double scale = 1, started = 0, lastBeat = 0, nextSave = 0, nextCheck = 0;
     POINT place{};  // bottom centre of the content, on the desktop
     POINT corner{}; // top left of the window
     bool hidden = false, pressing = false, dragging = false;

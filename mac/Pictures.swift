@@ -1,16 +1,18 @@
 import AppKit
+import IOSurface
 
-/// Every picture the core draws, as shipped and scaled once for the size it has on screen.
+/// The pictures the core draws, at the size they have on screen. Only those in use, and the last few, are open.
 final class Pictures {
-    let originals: [CGImage]
-    private(set) var scaled: [CGImage]
+    private var open: [Int32: (picture: Picture, used: Int)] = [:] // and in which frame, last
+    private var coming: Set<Int32> = []
+    private var bytes = 0, frame = 0, scale: CGFloat = 1
+    private var size = 0 // which of them `coming` is for
+    private let reader = DispatchQueue(label: "pictures", qos: .userInitiated)
+    private(set) var late = 0 // how many had to be opened on the spot
 
-    init() {
-        originals = (0..<nk_image_count()).map { i in
-            Pictures.load(String(cString: nk_image_path(i)))
-        }
-        scaled = originals
-    }
+    /// Enough for all that three cats do sitting, at the largest size, or for everything they do at the normal one.
+    private static let room = 88 << 20
+    private static let small = 64 << 10 // faces and the like stay open: there are not many
 
     static func url(_ path: String) -> URL {
         Bundle.main.resourceURL!.appendingPathComponent("assets/" + path)
@@ -20,31 +22,97 @@ final class Pictures {
         // Decoded only while it is being drawn: the scaled copies are what stays in memory.
         return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary)!
     }
+    /// As shipped.
+    static func load(_ image: Int32) -> CGImage {
+        guard image >= nk_shape_count() else { return load(String(cString: nk_image_path(image))) }
+        let picture = read(image, 1)
+        return canvas(picture.width, picture.height, picture.surface).makeImage()!
+    }
 
-    func describe(to core: OpaquePointer) {
-        for (i, image) in originals.enumerated() {
-            let w = image.width, h = image.height
+    static func describe(to core: OpaquePointer) {
+        for i in 0..<nk_shape_count() {
+            let image = load(i), w = image.width, h = image.height
             var alpha = [UInt8](repeating: 0, count: w * h)
             alpha.withUnsafeMutableBytes { bytes in
                 let ctx = CGContext(data: bytes.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
                                     space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue)!
                 ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
             }
-            nk_set_image(core, Int32(i), Int32(w), Int32(h), alpha, Int32(w))
+            nk_set_image(core, i, Int32(w), Int32(h), alpha, Int32(w))
         }
     }
 
     func scale(to factor: CGFloat) {
-        scaled = originals.map { image in
-            let w = max(1, Int((CGFloat(image.width) * factor).rounded()))
-            let h = max(1, Int((CGFloat(image.height) * factor).rounded()))
-            let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
-            ctx.interpolationQuality = .high
-            ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-            return ctx.makeImage()!
+        guard factor != scale else { return }
+        scale = factor
+        size += 1
+        open = [:]
+        coming = []
+        bytes = 0
+    }
+
+    /// Whatever is on screen has to be asked for in every frame, or its place is given to another one.
+    subscript(image: Int32) -> Picture {
+        if open[image] == nil {
+            late += 1
+            keep(image, Pictures.read(image, scale))
         }
+        open[image]!.used = frame
+        return open[image]!.picture
+    }
+
+    /// Opens them in the background, for the frames to come. This is the end of a frame.
+    func prepare(_ images: UnsafeBufferPointer<Int32>) {
+        let each = open.isEmpty ? 0 : bytes / open.count // on the average
+        for (i, image) in images.enumerated() where i * each < Pictures.room / 4 * 3 { // no more than there is room for
+            if open[image] != nil {
+                open[image]!.used = frame
+            } else if coming.insert(image).inserted {
+                makeRoom()
+                reader.async { [scale, size] in
+                    let read = Pictures.read(image, scale)
+                    DispatchQueue.main.async { [self] in
+                        guard size == self.size else { return }
+                        coming.remove(image)
+                        if open[image] == nil { keep(image, read) }
+                    }
+                }
+            }
+        }
+        frame += 1
+    }
+
+    private func keep(_ image: Int32, _ read: Picture) {
+        open[image] = (read, frame)
+        bytes += read.bytes
+    }
+    /// Also for what is coming, which gets the places of those that go. Nothing goes that is on screen or was just asked for.
+    private func makeRoom() {
+        let each = open.isEmpty ? 0 : bytes / open.count
+        while bytes + coming.count * each > Pictures.room,
+              let oldest = open.filter({ $0.value.picture.bytes > Pictures.small }).min(by: { $0.value.used < $1.value.used }), oldest.value.used < frame {
+            bytes -= oldest.value.picture.bytes
+            open[oldest.key] = nil
+            Surfaces.giveBack(oldest.value.picture.surface)
+        }
+    }
+
+    private static func read(_ i: Int32, _ scale: CGFloat) -> Picture {
+        autoreleasepool {
+            guard i < nk_shape_count() else { return Cels.open(Int(i - nk_shape_count()), scale) }
+            let image = load(i)
+            return Picture(size: CGSize(width: image.width, height: image.height), scale: scale) {
+                let ctx = canvas($0.width, $0.height, $0.surface), all = CGRect(x: 0, y: 0, width: $0.width, height: $0.height)
+                ctx.interpolationQuality = .high
+                ctx.clear(all)
+                ctx.draw(image, in: all)
+            }
+        }
+    }
+    private static func canvas(_ w: Int, _ h: Int, _ surface: IOSurface? = nil) -> CGContext {
+        CGContext(data: surface?.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: surface?.bytesPerRow ?? 0,
+                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
     }
 
     /// A word with the middle of its capitals in the middle of the picture. One unit of `size` is `pixels` wide.
@@ -54,10 +122,8 @@ final class Pictures {
         let paint = NSColor(srgbRed: rgb[0], green: rgb[1], blue: rgb[2], alpha: 1)
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: word, attributes: [.font: font, .foregroundColor: paint]))
         let wide = CTLineGetTypographicBounds(line, nil, nil, nil)
-        let w = Int(wide.rounded(.up)) + 4, h = Int((font.pointSize * 1.6).rounded(.up))
-        let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
-        ctx.textPosition = CGPoint(x: (CGFloat(w) - wide) / 2, y: (CGFloat(h) - font.capHeight) / 2)
+        let ctx = canvas(Int(wide.rounded(.up)) + 4, Int((font.pointSize * 1.6).rounded(.up)))
+        ctx.textPosition = CGPoint(x: (CGFloat(ctx.width) - wide) / 2, y: (CGFloat(ctx.height) - font.capHeight) / 2)
         CTLineDraw(line, ctx)
         return ctx.makeImage()!
     }
@@ -69,15 +135,22 @@ func sprites(of core: OpaquePointer) -> UnsafeBufferPointer<NkSprite> {
     return UnsafeBufferPointer(start: list, count: Int(n))
 }
 
+func soon(of core: OpaquePointer) -> UnsafeBufferPointer<Int32> {
+    var list: UnsafePointer<Int32>?
+    let n = nk_soon(core, &list)
+    return UnsafeBufferPointer(start: list, count: Int(n))
+}
+
 extension NkSprite {
     var transform: CGAffineTransform {
         CGAffineTransform(a: CGFloat(a), b: CGFloat(b), c: CGFloat(c), d: CGFloat(d), tx: CGFloat(tx), ty: CGFloat(ty))
     }
 
-    /// The same placement where both the picture, down to `height`, and the scene have y pointing up, as in Core Animation and Quartz.
-    func upright(height: CGFloat) -> CGAffineTransform {
+    /// The same placement where both the picture, down to `height`, and the scene, down to `scene`, have y pointing up, as in
+    /// Core Animation and Quartz.
+    func upright(height: CGFloat, scene: CGFloat) -> CGAffineTransform {
         CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: height)
             .concatenating(transform)
-            .concatenating(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: nk_scene_height()))
+            .concatenating(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: scene))
     }
 }

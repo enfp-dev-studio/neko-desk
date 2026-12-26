@@ -7,4 +7,5 @@
 The pictures in `assets/` (cats, keyboard, effects, icons) and the names "Neko Desk", "고양이 공부방" and "Neko Study Room" may not be copied, changed, redistributed or used in other products without permission.
 
 - 그림은 AI 도구로 그렸습니다. The artwork was drawn with AI tools.
+- 여기에는 `scene/`의 고양이 자세, 표정(`face-*`), 이어 주는 그림과 키보드가 모두 들어갑니다. This includes everything in `scene/`: the poses of the cats, their faces (`face-*`), the pictures in between and the keyboard.
 - `assets/sounds/`의 소리는 CC0 녹음입니다. The sounds in `assets/sounds/` are CC0 recordings: [sounds/SOURCES.md](sounds/SOURCES.md)

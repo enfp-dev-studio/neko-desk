@@ -35,6 +35,7 @@ cp assets/icon/app-32.png build/AppIcon.iconset/icon_16x16@2x.png
 cp assets/icon/app-32.png build/AppIcon.iconset/icon_32x32.png
 iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
 cp -R assets LICENSE "$APP/Contents/Resources/"
+python3 tools/pack_cels.py "$APP/Contents/Resources/assets"
 for lang in ko en ja; do mkdir -p "$APP/Contents/Resources/$lang.lproj"; done
 codesign --force --sign "${NEKO_SIGN_IDENTITY:--}" ${NEKO_SIGN_IDENTITY:+--timestamp} --options runtime "$APP"
 rm -rf build/obj build/AppIcon.iconset
