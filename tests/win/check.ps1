@@ -193,6 +193,10 @@ $delays = @(Watch (@('answers') + $scans * 5)); $sent += 20
 $answered = @($delays | Where-Object { $_ -ge 0 } | Sort-Object)
 Check 'presses answered' ($answered.Count -eq 20) "$($answered.Count) of 20"
 if ($answered) { $median = $answered[[int][Math]::Floor($answered.Count / 2)]; Check 'delay ms (median, worst)' ($median -le 33.4) "$median, $($answered[-1])" }
+# The paw sets out before the key goes down, so something of the cat moves a frame earlier.
+$first = @(Watch (@('answers') + $scans * 5) -Whole | Where-Object { $_ -ge 0 } | Sort-Object); $sent += 20
+Check 'the cat answers every press' ($first.Count -eq 20) "$($first.Count) of 20"
+if ($first) { Write-Host "     until the cat moves, ms (median, worst): $($first[[int][Math]::Floor($first.Count / 2)]), $($first[-1])" }
 foreach ($rate in 1, 5, 15) {
     $pressed, $last, $changes = Watch (@('typing', $rate, 5) + $scans); $sent += $pressed; $changes = @($changes)
     $gap = 0; for ($i = 1; $i -lt $changes.Count; $i++) { $gap = [Math]::Max($gap, $changes[$i] - $changes[$i - 1]) }
