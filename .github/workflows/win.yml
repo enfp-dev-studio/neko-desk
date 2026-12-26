@@ -16,8 +16,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: What the check of the delays lets pass
+        run: ./tests/win/judge_test.ps1
       - name: Build
-        run: cmake -S win -B build/win && cmake --build build/win --config Release --target NekoDesk letters frames watch plain rules
+        run: cmake -S win -B build/win && cmake --build build/win --config Release --target NekoDesk late letters frames watch plain rules
       - name: The rules the cats follow
         run: ./build/win/Release/rules.exe
       - name: What keys type on many layouts
@@ -34,7 +36,7 @@ jobs:
       - name: Type and click for real
         if: always()
         run: |
-          Copy-Item build/win/Release/watch.exe, build/win/Release/plain.exe unpacked
+          Copy-Item build/win/Release/watch.exe, build/win/Release/plain.exe, build/win/Release/late.exe unpacked
           ./tests/win/check.ps1 "unpacked/Neko Desk.exe" out
       - uses: actions/upload-artifact@v4
         if: always()

@@ -97,7 +97,7 @@ constexpr double kYawn = 20;                     // seconds without typing
 
 // From one picture to the next a head goes no more than twice as far as around that, or it jerks. The pictures alone are too
 // far apart for it: a cat is put down a hair, px, beside its place then, and is back in it with the next one.
-constexpr float kHair = 3, kHairOnTheWay = 6;    // the second one between sitting and lying, where everything of it moves
+constexpr float kHair = 3, kHairOnTheWay = 15; // the second one between sitting and lying, where everything of it moves
 constexpr float kSurely = 0.15f, kClose = 18;
 
 /// It is one picture at a time: resting, or one of the steps of a press; and sitting, a face on it.
@@ -170,7 +170,8 @@ struct NekoCore {
     double now = 0, frame = 0;        // the last tick and the last one that was a frame
     double idle = 0, speed = 1;       // seconds without typing, and how fast they go by
     double lastDown = -10, streakFrom = 0, nextSparkle = 0;
-    bool lie = false;                 // how the awake ones type at this speed
+    bool lie = false;                 // how the awake ones type at this speed,
+    bool lies[2] = {};                // and with the next frame and the one after it: a press may have changed that
     struct Pressed { int key; char shows[16]; };
     std::vector<Pressed> pressed;     // since the last tick
     int clicks = 0;                   // since the last tick
@@ -239,15 +240,14 @@ struct NekoCore {
 
     // ── Sitting, lying down, sitting up again ──
     /// What this speed is typed like.
-    void judge() {
+    bool judge() const {
         int lately = 0;
         for (double at : recent) lately += now - at < kLately;
-        if (lately >= kFast * kLately) lie = true;
-        else if (lately < kSlow * kLately) lie = false;
+        return lately >= kFast * kLately || (lie && lately >= kSlow * kLately);
     }
-    void settle(Cat &c, float frames) const {
-        c.low = clamp01(c.low + (c.asleep || lie ? frames / kLieDown : -frames / (c.waking ? kWake : kSitUp)));
-        if (lie || c.low <= 0) c.waking = false;
+    static void settle(Cat &c, float frames, bool lying) {
+        c.low = clamp01(c.low + (c.asleep || lying ? frames / kLieDown : -frames / (c.waking ? kWake : kSitUp)));
+        if (lying || c.low <= 0) c.waking = false;
     }
     bool settled(const Cat &c) const { return c.low == (c.asleep || lie ? 1 : 0); }
 
@@ -284,10 +284,10 @@ struct NekoCore {
         SetsOut(const NekoCore &core, int b, const Cat &c) {
             Cat later = c;
             later.step = 1;
-            core.settle(later, 1);
+            settle(later, 1, core.lies[0]);
             from = c.eyes[1], to = cel(b, later).eye;
             later.step = 2;
-            core.settle(later, 1);
+            settle(later, 1, core.lies[1]);
             went = far(from, c.eyes[2]), after = far(cel(b, later).eye, to);
             least = std::max(0.f, went - far(c.eyes[2], c.eyes[3])); // or the step before this one was the jerk
         }
@@ -319,7 +319,7 @@ struct NekoCore {
         const SetsOut on(*this, b, c);
         const Vec eye = cel(b, c).eye;
         float best = on.jerk(eye);
-        for (float r = 0.25f; r <= kHair && best > 0; r += 0.25f)
+        for (float r = 0.25f; r <= (c.low > 0 && c.low < 1 ? kHairOnTheWay : kHair) && best > 0; r += 0.25f)
             for (int i = 0; i < 24; i++) {
                 const Vec by{r * std::cos(kPi * float(i) / 12), r * std::sin(kPi * float(i) / 12)};
                 if (const float is = on.jerk({eye.x + by.x, eye.y + by.y}); is < best) best = is, c.by = by;
@@ -330,17 +330,27 @@ struct NekoCore {
         const Vec eye = cel(b, c).eye;
         if (c.resting() || c.step > 0) {
             c.by = {};
-            Cat later = c;
-            settle(later, 1);
-            passed(later);
-            later.eyes[1] = eye;
-            move(b, later, now + kFrame, held);
-            Vec next = cel(b, later).eye;
-            if (!later.resting() && later.step == 0) next = {next.x + later.by.x, next.y + later.by.y};
+            auto then = [&](const std::array<int, KEYS> &held, bool lying) {
+                Cat later = c;
+                settle(later, 1, lying);
+                passed(later);
+                later.eyes[1] = eye;
+                move(b, later, now + kFrame, held);
+                const Vec at = cel(b, later).eye;
+                return !later.resting() && later.step == 0 ? Vec{at.x + later.by.x, at.y + later.by.y} : at;
+            };
+            const Vec next[] = {then(held, true), then(held, false), then({}, true), then({}, false)}; // a key that is held may come up at any time
             const float all = far(c.eyes[1], eye), went = far(c.eyes[1], c.eyes[2]), most = std::min(all, c.low > 0 && c.low < 1 ? kHairOnTheWay : kHair);
             const Vec back = all > 0 ? Vec{(c.eyes[1].x - eye.x) / all, (c.eyes[1].y - eye.y) / all} : Vec{};
-            for (float s = 0; s < most && all - s > went + far({eye.x + c.by.x, eye.y + c.by.y}, next) - (s > 0 ? kSurely : 0); )
-                s = std::min(most, s + 0.1f), c.by = {back.x * s, back.y * s};
+            auto jerks = [&](float s) {
+                const Vec at{eye.x + back.x * s, eye.y + back.y * s};
+                return all - s > went + std::min({far(at, next[0]), far(at, next[1]), far(at, next[2]), far(at, next[3])});
+            };
+            if (jerks(0)) {
+                float s = most;
+                for (float less = 0, half; s - less > 0.01f;) half = (less + s) / 2, (jerks(half) ? less : s) = half;
+                c.by = {back.x * s, back.y * s};
+            }
         }
         c.eyes[0] = {eye.x + c.by.x, eye.y + c.by.y};
     }
@@ -592,6 +602,8 @@ struct NekoCore {
         while (!recent.empty() && now - recent.front() > 5) recent.pop_front();
 
         bool moving = false;
+        const bool next = isPrivate ? lie : judge();
+        lies[0] = between ? lie : next, lies[1] = next; // a frame is judged when it is over
         const float frames = float(dt / kFrame);
         for (int b = 0; b < NK_BREEDS; b++) {
             Cat &c = cats[size_t(b)];
@@ -605,7 +617,7 @@ struct NekoCore {
                 c.asleep = true;
                 c.purrUntil = now + 25;
             }
-            settle(c, frames);
+            settle(c, frames, lie);
             if (between) {
                 answer(b, c); // what the last frame showed and nobody has seen yet is left out
             } else {
@@ -618,11 +630,8 @@ struct NekoCore {
             c.rub = std::max(0.f, c.rub - float(dt) * kRub / 2);
             moving = moving || !(c.resting() || stays(c, held)) || c.by.x != 0 || c.by.y != 0 || c.waiting || !settled(c) || (c.on && c.feels) || c.wakeAt > 0;
         }
-        if (!isPrivate && !between) {
-            const bool was = lie;
-            judge();
-            moving = moving || lie != was;
-        }
+        if (!between) moving = moving || lie != next, lie = next;
+        lies[0] = lies[1] = lie;
 
         bool fast = now - lastDown < 1 && now - streakFrom > 5 && recent.size() >= 20;
         if (fast && now >= nextSparkle) {
@@ -687,7 +696,7 @@ struct NekoCore {
         for (int n = 1; n <= kAhead; n++)
             for (int b : here) {
                 Cat &c = later[size_t(b)];
-                settle(c, 1);
+                settle(c, 1, lie);
                 passed(c);
                 move(b, c, now + n * kFrame, {}); // as if no key was held
                 c.eyes[0] = cel(b, c).eye;
@@ -698,7 +707,7 @@ struct NekoCore {
             const Breed &is = motion::cats[b];
             need(cel(b, c)); // as it is now, or its key is held
             Cat next = c;
-            settle(next, 1);
+            settle(next, 1, lie);
             passed(next);
             for (const Cat &from : {c, next}) // pressed before the next frame, or with it
                 for (int way = from.low > 0; way < kEach * 2; way += from.low > 0 ? 2 : 1) { // quickly, or sitting not so quickly

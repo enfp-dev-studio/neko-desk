@@ -23,6 +23,7 @@ struct Breed { Vec sparks[2][2]; Cels rest; Cels presses[3][20]; Face face; };
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <random>
 #include <set>
 #include <string>
 #include <vector>
@@ -113,7 +114,7 @@ struct Desk {
         const Breed &is = motion::cats[b];
         for (auto &s : all()) {
             Is it;
-            float least = 6.1f;
+            float least = 15.1f;
             auto seek = [&](const Cels &of, Is what) {
                 for (int i = of.first; i < of.first + of.count; i++) {
                     const Placed &p = motion::cels[i].body;
@@ -624,6 +625,7 @@ template <int b> static void noHeadJerks() {
                         if (after > 0) d.answer(after / 60);
                     }
                     const Desk::Is is = d.body(b);
+                    if (is.cel < 0) { CHECK(is.cel >= 0); return; }
                     const Vec at = motion::cels[is.cel].eye;
                     eyes.push_back({at.x + is.by.x, at.y + is.by.y}), low.push_back(is.low), beside.push_back(std::hypot(is.by.x, is.by.y));
                     d.step();
@@ -640,7 +642,93 @@ template <int b> static void noHeadJerks() {
                 }
             }
     std::printf("%s: jerks sitting %d of %d, on the way %d of %d, lying %d of %d\n", motion::pictures[motion::cels[motion::cats[b].rest.first].body.picture], jerks[0], frames[0], jerks[1], frames[1], jerks[2], frames[2]);
-    CHECK(jerks[0] == 0 && jerks[2] == 0 && jerks[1] < frames[1] / 40);
+    CHECK(jerks[0] == 0 && jerks[2] == 0 && jerks[1] == 0);
+}
+/// The same with all three of them, typing as it comes: the speed changes all the time, and so do their poses.
+template <int part> static void noHeadJerksHoweverOneTypes() {
+    int frames = 0, jerks = 0;
+    for (uint32_t seed = part; seed < 160; seed += 8) {
+        std::minstd_rand rng(seed + 1);
+        auto random = [&](double a, double b) { return a + (b - a) * double(rng() - rng.min()) / double(rng.max() - rng.min()); };
+        Desk d(seed + 1);
+        double rate = 0, next = 0;
+        std::vector<std::pair<double, int>> ups;
+        std::array<std::vector<Vec>, 3> eyes;
+        for (int f = 0; f < 1500; f++) {
+            const double t = f / 60.;
+            if (f % 150 == 0) rate = std::array<double, 11>{0, 0, 0.7, 1, 2, 3, 4, 5, 6, 10, 15}[size_t(random(0, 10.99))], next = std::max(next, t);
+            for (size_t i = ups.size(); i-- > 0;)
+                if (ups[i].first <= t) d.up(ups[i].second), ups.erase(ups.begin() + long(i));
+            if (rate > 0 && t >= next) {
+                const int key = int(random(0, 8.99));
+                d.down(key), ups.push_back({t + random(0.03, 0.12), key});
+                next = t + (seed / 8 % 2 ? -std::log(random(1e-9, 1)) : 1) / rate;
+                d.answer(random(0.001, 0.015));
+            }
+            for (int b = 0; b < 3; b++) {
+                const Desk::Is is = d.body(b);
+                if (is.cel < 0) { CHECK(is.cel >= 0); return; }
+                const Vec at = motion::cels[is.cel].eye;
+                eyes[size_t(b)].push_back({at.x + is.by.x, at.y + is.by.y});
+            }
+            d.step();
+        }
+        for (int b = 0; b < 3; b++) {
+            const auto &at = eyes[size_t(b)];
+            auto far = [&](size_t i) { return std::hypot(at[i].x - at[i - 1].x, at[i].y - at[i - 1].y); };
+            for (size_t i = 2; i + 1 < at.size(); i++) {
+                frames++;
+                if (far(i) <= far(i - 1) + far(i + 1) + 0.02f || far(i) <= 0.34f) continue;
+                jerks++;
+                if (std::getenv("JERKS")) std::printf("R%d seed %u at %zu: %.2f %.2f %.2f\n", b, seed, i, far(i - 1), far(i), far(i + 1));
+            }
+        }
+    }
+    std::printf("typing as it comes: jerks %d of %d\n", jerks, frames);
+    CHECK(jerks == 0);
+}
+/// And with keys that are held for long, at speeds that go back and forth between sitting and lying: a press may turn a cat round
+/// that is on its way. In all of these a head has jerked before.
+template <int part> static void noHeadJerksWhenAPressTurnsThem() {
+    constexpr uint32_t seeds[] = {9, 20, 28, 45, 47, 48, 58, 100, 124, 142, 148, 200};
+    int frames = 0, jerks = 0;
+    for (size_t n = part; n < std::size(seeds); n += 4) {
+        const uint32_t seed = seeds[n];
+        std::minstd_rand rng(seed + 1);
+        auto random = [&](double a, double b) { return a + (b - a) * double(rng() - rng.min()) / double(rng.max() - rng.min()); };
+        Desk d(seed + 1);
+        double rate = 1, next = 0;
+        int key = 0;
+        std::vector<std::pair<double, int>> ups;
+        std::array<std::vector<Vec>, 3> eyes;
+        for (int f = 0; f < 3000; f++) {
+            const double t = f / 60.;
+            if (f % 40 == 0) rate = std::array<double, 6>{0.8, 1.7, 2.3, 4.2, 6, 9}[size_t(random(0, 5.99))];
+            if (f % 90 == 0) key = int(random(0, 8.99));
+            for (size_t i = ups.size(); i-- > 0;)
+                if (ups[i].first <= t) d.up(ups[i].second), ups.erase(ups.begin() + long(i));
+            if (t >= next) {
+                const int k = random(0, 1) < 0.7 ? key : int(random(0, 8.99));
+                const double most = random(0, 1) < 0.3 ? 0.9 : 0.12;
+                d.down(k), ups.push_back({t + random(0.02, most), k});
+                next = t + random(0.6, 1.4) / rate;
+                if (seed % 2) d.answer(random(0.001, 0.015));
+            }
+            for (int b = 0; b < 3; b++) {
+                const Desk::Is is = d.body(b);
+                if (is.cel < 0) { CHECK(is.cel >= 0); return; }
+                const Vec at = motion::cels[is.cel].eye;
+                eyes[size_t(b)].push_back({at.x + is.by.x, at.y + is.by.y});
+            }
+            d.step();
+        }
+        for (const auto &at : eyes) {
+            auto far = [&](size_t i) { return std::hypot(at[i].x - at[i - 1].x, at[i].y - at[i - 1].y); };
+            for (size_t i = 2; i + 1 < at.size(); i++) frames++, jerks += far(i) > far(i - 1) + far(i + 1) + 0.02f && far(i) > 0.34f;
+        }
+    }
+    std::printf("keys held, speeds back and forth: jerks %d of %d\n", jerks, frames);
+    CHECK(jerks == 0);
 }
 static void choosesCats() {
     for (int mask = 1; mask < 8; mask++) {
@@ -1024,6 +1112,18 @@ int main(int count, char **is) {
         noHeadJerks<NK_CHEESE>,
         noHeadJerks<NK_RUSSIAN>,
         noHeadJerks<NK_RAGDOLL>,
+        noHeadJerksHoweverOneTypes<0>,
+        noHeadJerksHoweverOneTypes<1>,
+        noHeadJerksHoweverOneTypes<2>,
+        noHeadJerksHoweverOneTypes<3>,
+        noHeadJerksHoweverOneTypes<4>,
+        noHeadJerksHoweverOneTypes<5>,
+        noHeadJerksHoweverOneTypes<6>,
+        noHeadJerksHoweverOneTypes<7>,
+        noHeadJerksWhenAPressTurnsThem<0>,
+        noHeadJerksWhenAPressTurnsThem<1>,
+        noHeadJerksWhenAPressTurnsThem<2>,
+        noHeadJerksWhenAPressTurnsThem<3>,
         pettingMakesHeartsAndASound,
         choosesCats,
         othersComeInTheMiddleOfTyping,

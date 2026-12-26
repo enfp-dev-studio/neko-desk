@@ -1,8 +1,9 @@
 # Runs the program on its own in an empty folder, types and clicks for real, and takes pictures.
-# Usage: check.ps1 <Neko Desk.exe> <output folder>. The targets `watch` and `plain` have to be built next to the program.
+# Usage: check.ps1 <Neko Desk.exe> <output folder>. The targets `watch`, `plain` and `late` have to be built next to the program.
 param([string]$Program, [string]$Out)
 $ErrorActionPreference = 'Stop'
-$watcher, $plainWindow = 'watch.exe', 'plain.exe' | ForEach-Object { Join-Path (Resolve-Path (Split-Path $Program)) $_ }
+. (Join-Path $PSScriptRoot 'judge.ps1')
+$watcher, $plainWindow, $lateProgram = 'watch.exe', 'plain.exe', 'late.exe' | ForEach-Object { Join-Path (Resolve-Path (Split-Path $Program)) $_ }
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Threading.Thread @'
 using System;
@@ -177,7 +178,7 @@ Strike (@(0x10, 0x31, 0x26, 0x1E) * 30) 15; $sent += 120
 # How soon the keys on the screen answer, and how often the picture changes while typing.
 $r = CatsAt
 $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
-function Watch([string[]]$what, [switch]$Whole, [string]$Place) { # the keys of the cats, or all there is, or somewhere else; our own window keeps working meanwhile
+function WatchLines([string[]]$what, [switch]$Whole, [string]$Place) { # the keys of the cats, or all there is, or somewhere else; our own window keeps working meanwhile
     $info = [System.Diagnostics.ProcessStartInfo]@{ FileName = $watcher; RedirectStandardOutput = $true; CreateNoWindow = $true }
     $parts = $Place ? $Place : $Whole ? "$($r.Left),$($r.Top),$w,$h" : (($fronts | ForEach-Object { "$($r.Left + [int]($w * $_.X)),$($r.Top + [int]($h * $_.Y)),$([int]($w * $_.W)),$([int]($h * $_.H))" }) -join ';')
     @($parts) + $what | ForEach-Object { $info.ArgumentList.Add("$_") }
@@ -185,15 +186,30 @@ function Watch([string[]]$what, [switch]$Whole, [string]$Place) { # the keys of 
     $said = $p.StandardOutput.ReadToEndAsync()
     while (-not $p.HasExited) { Wait 0.05 }
     if ($p.ExitCode) { throw "watch.exe stopped with $($p.ExitCode)" }
-    $said.Result.Trim() -split "`n" | ForEach-Object { [double]$_ }
+    $said.Result.Trim() -split "`r?`n"
 }
+function Watch([string[]]$what, [switch]$Whole) { WatchLines $what -Whole:$Whole | ForEach-Object { [double]$_ } }
+function Answers([string]$who, [string]$Place) { # twenty presses, the ms until each
+    $measured = Read-Answers @(WatchLines (@('answers') + $scans * 5) -Place $Place); $script:sent += 20
+    Write-Host "     $who, ms (median, worst): $(Median $measured.Ms), $(($measured.Ms | Measure-Object -Maximum).Maximum), every one of them: $($measured.Ms -join ' ')"
+    $measured
+}
+function Refreshes([string]$who, [string]$Place) { # twenty more, the refreshes of the screen and the ms until each
+    $lines = @(WatchLines (@('refreshes') + $scans * 5) -Place $Place); $script:sent += 20
+    Write-Host "     $who, <ms> <refreshes> <why> | <ms from the key>:<refreshes in one>:<dot>:<pictures by the window manager>:<refreshes by the window manager>, for each it told of"
+    $lines | ForEach-Object { Write-Host "       $_" }
+    Read-Refreshes $lines
+}
+function Asked([string]$name, $verdict) { if ($null -eq $verdict.Ok) { Write-Host "     $name : $($verdict.Says)" } else { Check $name $verdict.Ok $verdict.Says } }
 Wait 2
 $scans = 0x10, 0x31, 0x26, 0x1E
-$delays = @(Watch (@('answers') + $scans * 5)); $sent += 20
-$answered = @($delays | Where-Object { $_ -ge 0 } | Sort-Object)
-Write-Host "     every one of them, ms: $($delays -join ' ')"
-Check 'presses answered' ($answered.Count -eq 20) "$($answered.Count) of 20"
-if ($answered) { $median = $answered[[int][Math]::Floor($answered.Count / 2)]; Check 'delay ms (median, worst)' ($median -le 33.4) "$median, $($answered[-1])" }
+# Within two refreshes of the screen: that is what is asked for. In ms it is 33.4 where the screen has 60 of them a second.
+$counted = Refreshes 'the keys'
+Asked 'every press moves its key within two refreshes' (Judge-Refreshes $counted)
+Asked 'the same presses in ms (median), at 60 refreshes a second' (Judge-At60 $counted $counted.Ms)
+$timed = Answers 'the keys, without the dot'
+Check 'presses answered' (-not $timed.Problem) ($timed.Problem ? $timed.Problem : '20 of 20')
+Asked 'delay ms without the dot (median), at 60 refreshes a second' ($timed.Problem ? (Verdict $false "NOT MEASURED: $($timed.Problem)") : (Judge-At60 $counted $timed.Ms))
 # The paw sets out before the key goes down, so something of the cat moves a frame earlier.
 $moves = @(Watch (@('answers') + $scans * 5) -Whole); $sent += 20
 $first = @($moves | Where-Object { $_ -ge 0 } | Sort-Object)
@@ -202,11 +218,9 @@ Check 'the cat answers every press' ($first.Count -eq 20) "$($first.Count) of 20
 if ($first) { Write-Host "     until the cat moves, ms (median, worst): $($first[[int][Math]::Floor($first.Count / 2)]), $($first[-1])" }
 # What of that is this computer: the same of a window that only changes its colour, at once in one half and with the next frame in the other.
 $other = Start-Process $plainWindow 600, 200 -PassThru; Wait 1
-foreach ($half in @('at once', '600,200,60,60'), @('with the next frame', '660,200,60,60')) {
-    $these = @(Watch (@('answers') + $scans * 5) -Place $half[1]); $sent += 20
-    $sorted = @($these | Sort-Object)
-    Write-Host "     a plain window, $($half[0]), ms (median, worst): $($sorted[10]), $($sorted[-1]), every one of them: $($these -join ' ')"
-}
+[void](Answers 'a plain window, at once' '600,200,60,60')
+Asked 'no more than 3 ms behind a plain window that changes with the next frame (medians)' (Judge-Behind $timed (Answers 'a plain window, with the next frame' '660,200,60,60'))
+[void](Refreshes 'a plain window, with the next frame' '660,200,60,60')
 [void][Win]::PostMessage((Find 'NekoDeskPlain'), 0x10, 0, 0); [void]$other.WaitForExit(5000)
 $form.Activate(); $plain.Select(); Wait 0.5
 foreach ($rate in 1, 5, 15) {
@@ -329,4 +343,14 @@ Check 'comes back onto the screen' ($left -ge $s.Left - 1 -and $top -ge $s.Top -
 Shot '5-off-screen-place'
 Stop-Neko
 Check 'counts right from the start, next to a password' ((Saved 'dayCount') - $before -eq 2) "$before, then $(Saved 'dayCount')"
+
+# The same app made to answer one frame late: what is asked of the keys above has to notice it.
+Remove-ItemProperty $key placeX, placeY
+Copy-Item $lateProgram $folder
+$app = Start-Process "$folder\late.exe" -PassThru; Wait 4
+$form.Activate(); $plain.Select(); Wait 0.5
+$r = CatsAt
+Asked 'an app that is a frame late is noticed' (Judge-Late (Refreshes 'an app that is a frame late, the keys'))
+[void](Answers 'an app that is a frame late, the keys, without the dot')
+Stop-Neko
 exit $failed
