@@ -18,6 +18,7 @@ struct Breed { Vec sparks[2][2]; Cels rest; Cels presses[3][16]; Face face; int 
 #include "motion_data.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
