@@ -49,10 +49,10 @@ jobs:
           defaults delete com.enfpdev.nekodesk
           tests/mac/input-monitoring.sh on
           ./tests/mac/menus.sh out
-      - name: Film a quick nap
+      - name: Film a quick nap of all three, large
         if: always()
         run: |
-          "build/Neko Desk.app/Contents/MacOS/NekoDesk" --script tests/demo.txt --speed 20 -greeted YES &
+          "build/Neko Desk.app/Contents/MacOS/NekoDesk" --script tests/demo.txt --speed 20 -greeted YES -cats 7 -size 2 &
           app=$!
           sleep 1
           screencapture -v -V 47 -x out/nap.mov

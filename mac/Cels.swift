@@ -44,8 +44,11 @@ struct Picture {
     let size: CGSize          // as shipped
     let width: Int, height: Int // here, with nothing in the column and the row after them
     var bytes: Int { surface.allocationSize }
-    /// How much of the surface it takes.
-    var part: CGRect { CGRect(x: 0, y: 0, width: CGFloat(width) / CGFloat(surface.width), height: CGFloat(height) / CGFloat(surface.height)) }
+    /// How much of the surface it takes: its first rows, which are at the top, while a layer counts from the bottom.
+    var part: CGRect {
+        let w = CGFloat(width) / CGFloat(surface.width), h = CGFloat(height) / CGFloat(surface.height)
+        return CGRect(x: 0, y: 1 - h, width: w, height: h)
+    }
 
     fileprivate init(size: CGSize, width: Int, height: Int) {
         surface = Surfaces.take(width, height)
