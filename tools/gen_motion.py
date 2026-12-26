@@ -36,16 +36,12 @@ def breed(cat):
         low = [cel[0] for cel in m["cels"][first:first + count]]
         assert count and low == sorted(low), "from sitting to lying"
         return [first, count]
-    f, air = cat["face"], cat["airborne"]
+    f = cat["face"]
     assert len(f["lids"]) == m["shut"] and len(f["smile"]) == 8 and len(f["yawn"]) == 24, "a picture for every step"
     assert len(f["open"]) == (3 if f["pupils"] else 1), "with pupils of their own or without"
     nothing = [-1, [0, 0]]
     face = [f["limits"], f["pupils"] or [[0] * 4] * 2, f["clear"], [*f["open"], nothing, nothing][:3], f["mouth"], f["lids"], f["smile"], f["yawn"]]
-    usual = [[-1] * len(gestures) for _ in range(3)]
-    for key, g, cel in air["usual"]:
-        usual[key][gestures.index(g)] = cel
-    launch = [[key, -1 if g is None else gestures.index(g), to, -1 if cel is None else cel] for key, g, to, cel in air["launch"]]
-    return [cat["sparks"], cels(*cat["rest"]), [[cels(*keys[g]) for g in gestures] for keys in cat["presses"]], face, usual, [*launch, [0, 0, -1, -1]]]
+    return [cat["sparks"], cels(*cat["rest"]), [[cels(*keys[g]) if g in keys else [0, 0] for g in gestures] for keys in cat["presses"]], face]
 
 
 m = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -71,8 +67,7 @@ out += ["constexpr CatsKey keys[] = {", *(f"  {c([k['cap'], -1 if k['space'] is 
 out += ["constexpr Gesture gestures[] = {",
         *(f"  {c([float(g['reach']), float(g['load']), -1 if g['between'] is None else gestures.index(g['between'])])}, // {name}" for name, g in m["gestures"].items()), "};"]
 out += [f"constexpr Stroke {name} = {{{', '.join(run(m[name][part]) for part in ('to', 'down', 'up'))}}};" for name in ("slow", "fast")]
-out += [f"constexpr int again[] = {run(m['again'])};"]
-out += [f"constexpr Step across[][3] = {c([[[on[0], gestures.index(on[1])] if on else [-1, -1] for on in row] for row in m['across']])};"]
+out += [f"constexpr int air[] = {c([gestures.index(g) for g in m['air']])};", f"constexpr int hop = {gestures.index(m['hop'])};"]
 out += [f"constexpr signed char {name}[] = {c(m['moods'][name])};" for name in ("blink", "yawn", "smile")] + [f"constexpr Vec glance[] = {c(m['glance'])};"]
 out += ["constexpr Cel cels[] = {", *(f"  {c([float(low), [body, at], [floor, under], eye[:2], float(eye[2])])}," for low, body, at, floor, under, eye in m["cels"]), "};"]
 out += ["constexpr Breed cats[] = {", *(f"  {c(breed(m['cats'][cat]))}," for cat in cats), "};", "}", ""]

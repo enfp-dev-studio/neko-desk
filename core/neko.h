@@ -44,6 +44,7 @@ double nk_points_per_px(void);        // at normal size
 NkRect nk_content(const NekoCore *);  // cats and keyboards, without the room around them
 
 void nk_set_cats(NekoCore *, int mask); // bit per breed, at least one
+void nk_set_left(NekoCore *, double x);  // where the screen ends on the left, in the scene: no letter goes beyond
 void nk_set_rest_speed(NekoCore *, double speed);
 
 // Keys. Every cat has three large ones, in one keyboard for all that are there, and each stands for a part of the real one,

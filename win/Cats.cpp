@@ -23,6 +23,14 @@ MONITORINFO monitorAt(POINT p, DWORD otherwise, double *dpi = nullptr) {
     }
     return info;
 }
+std::vector<NkRect> allScreens() {
+    std::vector<NkRect> screens;
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR, HDC, RECT *r, LPARAM list) {
+        reinterpret_cast<std::vector<NkRect> *>(list)->push_back({double(r->left), double(r->top), double(r->right - r->left), double(r->bottom - r->top)});
+        return TRUE;
+    }, LPARAM(&screens));
+    return screens;
+}
 } // namespace
 
 void Cats::start() {
@@ -98,16 +106,16 @@ void Cats::layOut() {
         place = {work.right - LONG(c.w * scale / 2 + 20 * dpi / 96), work.bottom - LONG(4 * dpi / 96)};
     }
     corner = {place.x - std::lround((c.x + c.w / 2) * scale), place.y - std::lround((c.y + c.h) * scale)};
+    double left = monitorAt(place, MONITOR_DEFAULTTONEAREST).rcMonitor.left;
+    for (const NkRect &s : allScreens()) // another screen may go on where one ends
+        if (s.y < place.y && place.y <= s.y + s.h) left = std::min(left, s.x);
+    nk_set_left(core, (left - corner.x) / scale);
     painter.resize(int(std::ceil(nk_scene_width(core) * scale)), int(std::ceil(nk_scene_height(core) * scale)), scale);
     painter.draw(core, window, corner);
 }
 
 POINT Cats::keepOnScreen(POINT p) const {
-    std::vector<NkRect> screens;
-    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR, HDC, RECT *r, LPARAM list) {
-        reinterpret_cast<std::vector<NkRect> *>(list)->push_back({double(r->left), double(r->top), double(r->right - r->left), double(r->bottom - r->top)});
-        return TRUE;
-    }, LPARAM(&screens));
+    const std::vector<NkRect> screens = allScreens();
     NkRect c = nk_content(core);
     double w = c.w * scale, h = c.h * scale, x = p.x - w / 2, y = p.y - h;
     nk_keep_on_screen(&x, &y, w, h, screens.data(), int(screens.size()));

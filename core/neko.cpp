@@ -47,15 +47,11 @@ struct Face {           // of a sitting cat, in small pictures around `Cel::eye`
     Placed clear, open[3], mouth; // no face at all; the eyes, or the eyes without pupils and each of these; the mouth
     Placed lids[8], smile[8], yawn[24]; // the eyes a little more shut each, and then all of the face
 };
-struct Launch { int key, gesture, to, cel; };    // from what it did last, -1 is resting, to one of its keys
 struct Breed {
     Vec sparks[2][2]; // sitting and lying, beside the left ear and the right one, where hearts and sparkles begin
     Cels rest;
-    Cels presses[kEach][16]; // of its keys, every gesture
+    Cels presses[kEach][20]; // of its keys, every gesture; none where there is no picture of it
     Face face;
-    // Lying, a paw in the air is drawn to go with what comes before and after, or the head would jerk. -1 is as in `presses`.
-    int airborne[kEach][16];
-    Launch launch[64]; // the first picture of a press, if not as in `airborne`; up to one to key -1
 };
 
 #include "motion_data.h"
@@ -94,11 +90,15 @@ Vec mix(Vec a, Vec b, float k) { return {mix(a.x, b.x, k), mix(a.y, b.y, k)}; }
 struct Press { int key; bool quick; };
 constexpr int kWaiting = 3; // presses one cat may be behind
 
-constexpr int kAsUsual = -2;
 constexpr int kGaze = 13;                        // frames for the eyes to follow
 constexpr float kSoftly = 235;                   // px; the further from the pointer than this, the further to the side they look
 constexpr int kLookBack = 14, kLookAway = 7, kStopYawn = 10; // frames
 constexpr double kYawn = 20;                     // seconds without typing
+
+// From one picture to the next a head goes no more than twice as far as around that, or it jerks. The pictures alone are too
+// far apart for it: a cat is put down a hair, px, beside its place then, and is back in it with the next one.
+constexpr float kHair = 3, kHairOnTheWay = 6;    // the second one between sitting and lying, where everything of it moves
+constexpr float kSurely = 0.15f, kClose = 18;
 
 /// It is one picture at a time: resting, or one of the steps of a press; and sitting, a face on it.
 struct Cat {
@@ -106,7 +106,8 @@ struct Cat {
     std::array<Step, 3 * kRun> steps{};  // of the press it is at,
     int count = 0, step = 0;             // this many, and the one on screen; at rest after the last
     int bottom = 0, held = 0;            // the first and the last with the key all the way down
-    int first = kAsUsual;                // which cel the first one is, lying
+    Vec by{};                            // how far beside its place it is,
+    std::array<Vec, 4> eyes{};           // and where that put its eyes in the last frames, the latest first
     double shown = 0;                    // when the picture on screen came
     std::array<Press, kWaiting> next{};
     int waiting = 0;
@@ -144,7 +145,6 @@ constexpr double kLately = 1.2, kFast = 4, kSlow = 2; // presses a second over s
 constexpr float kLieDown = 28, kSitUp = 34, kWake = 24; // frames
 constexpr double kQuick = 1 / 3.;                // from one press to the next, for the quick way to press a key
 constexpr double kEarly = 0.4;                   // of a frame: one that comes so much too soon is still the next one
-constexpr float kNear = 0.4f;                    // a paw that has reached this far is still on its way from the key
 constexpr double kSleepAfter[NK_BREEDS] = {240, 360, 120};
 constexpr double kLetterLife = 27 * kFrame, kAsideLife = 14 * kFrame, kFades = 9 * kFrame;
 constexpr float kFxPx = 90, kFxRise = 90, kFxSmaller = 0.65f; // the one on the left is smaller, and comes a little later
@@ -175,6 +175,7 @@ struct NekoCore {
     std::vector<Pressed> pressed;     // since the last tick
     int clicks = 0;                   // since the last tick
     bool showLetters = true;
+    float left = -1e9f; // where the screen ends
     std::array<int, KEYS> held{};     // real keys that are down, for each of the cats' keys
     bool started = false, isPrivate = false;
     float hoverX = 0, hoverY = 0;
@@ -207,6 +208,7 @@ struct NekoCore {
             c.on = on;
             c.count = c.step = c.waiting = 0;
             c.now = c.before = &cel(b, c);
+            stand(c);
         }
         forgetPressed();
         letters.fill({});
@@ -256,36 +258,96 @@ struct NekoCore {
         c.next[size_t(c.waiting++)] = {key, quick};
     }
     /// From wherever the paw is, to the key that waits first.
-    static void begin(int b, Cat &c) {
+    void begin(int b, Cat &c, bool shown = true) const {
         const Press p = c.next[0];
         std::move(c.next.begin() + 1, c.next.end(), c.next.begin());
         c.waiting--;
-        const Step is = c.resting() ? Step{NK_KEY_NONE, 0} : c.steps[size_t(c.step)];
-        const bool near = is.key != NK_KEY_NONE && motion::gestures[is.gesture].reach > kNear;
-        const int first = p.key - p.key % kEach, did = gesture(b, c);
-        c.first = kAsUsual;
-        for (const Launch *l = motion::cats[b].launch; l->to >= 0; l++)
-            if (l->key == (did < 0 ? -1 : is.key % kEach) && l->gesture == did && l->to == p.key % kEach) c.first = l->cel;
+        const int was = c.resting() ? p.key : c.steps[size_t(c.step)].key;
         const Stroke &how = p.quick || c.low > 0 ? motion::fast : motion::slow;
         c.count = c.step = 0;
         auto add = [&c](int key, const int *run) {
             for (; *run >= 0; run++) c.steps[size_t(c.count++)] = {key, *run};
         };
-        if (near && is.key == p.key) {
-            add(p.key, motion::again); // up, and down once more
-        } else if (near) {
-            const Step &half = motion::across[is.key % kEach][p.key % kEach];
-            c.steps[size_t(c.count++)] = {first + half.key, half.gesture};
-        } else {
-            add(p.key, how.to);
-        }
+        add(p.key, how.to);
         add(p.key, how.down); // ends all the way down
         c.held = c.bottom = c.count - 1;
         while (c.steps[size_t(c.bottom - 1)].gesture == motion::allTheWay) c.bottom--;
         add(p.key, how.up);
+        setOut(b, c, was);
+        if (shown) nudge(b, c);
     }
+    static float far(Vec a, Vec b) { return std::hypot(a.x - b.x, a.y - b.y); }
+    /// How much a head jerks that comes to `at` with the first picture of a press.
+    struct SetsOut {
+        Vec from, to;                      // where the pictures before and after it have the head
+        float went, after, least;          // how far it goes before and after that
+        SetsOut(const NekoCore &core, int b, const Cat &c) {
+            Cat later = c;
+            later.step = 1;
+            core.settle(later, 1);
+            from = c.eyes[1], to = cel(b, later).eye;
+            later.step = 2;
+            core.settle(later, 1);
+            went = far(from, c.eyes[2]), after = far(cel(b, later).eye, to);
+            least = std::max(0.f, went - far(c.eyes[2], c.eyes[3])); // or the step before this one was the jerk
+        }
+        float jerk(Vec at) const {
+            const float one = far(from, at), two = far(at, to);
+            return std::max(0.f, one - went - two + kSurely) + std::max(0.f, two - one - after + kSurely) + std::max(0.f, least - one + kSurely);
+        }
+    };
+    /// The first picture is one with the head halfway to where the next one has it: of the paw on its way to the key, or still
+    /// on its way from the one that `was` before.
+    void setOut(int b, Cat &c, int was) const {
+        const int home = c.steps[0].key - c.steps[0].key % kEach, key = c.steps[0].key % kEach;
+        const SetsOut on(*this, b, c);
+        const float all = far(on.from, on.to), low = smooth(c.low), step = stepOf(c.low);
+        float best = 1e9f;
+        for (int k : {key, was % kEach})
+            for (int g : motion::air) {
+                if (g == motion::hop && (k != key || all > kClose)) continue;
+                const Cels &of = motion::cats[b].presses[k][g];
+                if (!of.count || !drawn(of, step)) continue;
+                const Vec at = nearest(of, low).eye;
+                const float cost = on.jerk(at) + 0.25f * (far(on.from, at) + far(at, on.to) - all) + (k == key ? 0.f : 1.3f);
+                if (cost < best) best = cost, c.steps[0] = {home + k, g};
+            }
+        c.by = {};
+    }
+    /// And it is put down where it jerks the least, a hair around its place.
+    void nudge(int b, Cat &c) const {
+        const SetsOut on(*this, b, c);
+        const Vec eye = cel(b, c).eye;
+        float best = on.jerk(eye);
+        for (float r = 0.25f; r <= kHair && best > 0; r += 0.25f)
+            for (int i = 0; i < 24; i++) {
+                const Vec by{r * std::cos(kPi * float(i) / 12), r * std::sin(kPi * float(i) / 12)};
+                if (const float is = on.jerk({eye.x + by.x, eye.y + by.y}); is < best) best = is, c.by = by;
+            }
+    }
+    /// Every other picture is held back so much that the next one goes on from there.
+    void follow(int b, Cat &c) const {
+        const Vec eye = cel(b, c).eye;
+        if (c.resting() || c.step > 0) {
+            c.by = {};
+            Cat later = c;
+            settle(later, 1);
+            passed(later);
+            later.eyes[1] = eye;
+            move(b, later, now + kFrame, held);
+            Vec next = cel(b, later).eye;
+            if (!later.resting() && later.step == 0) next = {next.x + later.by.x, next.y + later.by.y};
+            const float all = far(c.eyes[1], eye), went = far(c.eyes[1], c.eyes[2]), most = std::min(all, c.low > 0 && c.low < 1 ? kHairOnTheWay : kHair);
+            const Vec back = all > 0 ? Vec{(c.eyes[1].x - eye.x) / all, (c.eyes[1].y - eye.y) / all} : Vec{};
+            for (float s = 0; s < most && all - s > went + far({eye.x + c.by.x, eye.y + c.by.y}, next) - (s > 0 ? kSurely : 0); )
+                s = std::min(most, s + 0.1f), c.by = {back.x * s, back.y * s};
+        }
+        c.eyes[0] = {eye.x + c.by.x, eye.y + c.by.y};
+    }
+    static void passed(Cat &c) { std::move_backward(c.eyes.begin(), c.eyes.end() - 1, c.eyes.end()); }
+    static void stand(Cat &c) { c.by = {}, c.eyes.fill(c.now->eye); }
     /// One picture further for every frame that went by. The key all the way down is never left out, however late the frame.
-    static void move(int b, Cat &c, double t, const std::array<int, KEYS> &held) {
+    void move(int b, Cat &c, double t, const std::array<int, KEYS> &held) const {
         if (c.resting()) {
             if (!c.waiting) return;
             begin(b, c);
@@ -400,6 +462,7 @@ struct NekoCore {
                 c.face = c.low <= 0;
                 express(b, c);
                 see(b);
+                stand(c);
             }
         }
         draw(); // nothing may still point at the letters
@@ -543,12 +606,17 @@ struct NekoCore {
                 c.purrUntil = now + 25;
             }
             settle(c, frames);
-            if (between) answer(b, c);
-            else move(b, c, now, held);
+            if (between) {
+                answer(b, c); // what the last frame showed and nobody has seen yet is left out
+            } else {
+                passed(c);
+                move(b, c, now, held);
+            }
+            if (!between || (!c.resting() && c.step == 0)) follow(b, c);
             for (int n = std::min(60, int(std::lround(frames))); n > 0; n--) c.feels = express(b, c);
             see(b, between);
             c.rub = std::max(0.f, c.rub - float(dt) * kRub / 2);
-            moving = moving || !(c.resting() || stays(c, held)) || c.waiting || !settled(c) || (c.on && c.feels) || c.wakeAt > 0;
+            moving = moving || !(c.resting() || stays(c, held)) || c.by.x != 0 || c.by.y != 0 || c.waiting || !settled(c) || (c.on && c.feels) || c.wakeAt > 0;
         }
         if (!isPrivate && !between) {
             const bool was = lie;
@@ -584,27 +652,25 @@ struct NekoCore {
     static int gesture(int b, const Cat &c) {
         if (c.resting()) return -1;
         const Step &s = c.steps[size_t(c.step)];
-        const Cels &of = motion::cats[b].presses[s.key % kEach][s.gesture];
-        const bool drawn = c.low <= 0 || (c.low >= 1 && motion::cels[of.first + of.count - 1].low == 1);
-        return drawn ? s.gesture : motion::gestures[s.gesture].between;
+        return drawn(motion::cats[b].presses[s.key % kEach][s.gesture], stepOf(c.low)) ? s.gesture : motion::gestures[s.gesture].between;
+    }
+    /// How far down the pictures nearest to this have it.
+    static float stepOf(float low) { return low <= 0 || low >= 1 ? low : nearest(motion::cats[0].presses[0][motion::allTheWay], smooth(low)).low; } // which has all there are
+    static bool drawn(const Cels &of, float step) {
+        return step <= 0 || (step >= 1 ? motion::cels[of.first + of.count - 1].low == 1 : of.count > 2);
     }
     static const Cel &cel(int b, const Cat &c) {
         const Breed &is = motion::cats[b];
         const int does = gesture(b, c);
         if (does < 0) return nearest(is.rest, smooth(c.low));
         const int key = c.steps[size_t(c.step)].key % kEach;
-        if (c.low >= 1) {
-            const int instead = c.step == 0 && c.first != kAsUsual ? c.first : is.airborne[key][does];
-            if (instead >= 0) return motion::cels[instead];
-        }
         return nearest(is.presses[key][does], smooth(c.low));
     }
     /// Takes down which cel comes on the screen.
     void see(int b, bool between = false) {
         Cat &c = cats[size_t(b)];
         const Cel *next = &cel(b, c);
-        if (between && next == c.now) return;
-        c.before = c.now;
+        if (!between) c.before = c.now;
         c.now = next;
     }
 
@@ -622,23 +688,26 @@ struct NekoCore {
             for (int b : here) {
                 Cat &c = later[size_t(b)];
                 settle(c, 1);
+                passed(c);
                 move(b, c, now + n * kFrame, {}); // as if no key was held
+                c.eyes[0] = cel(b, c).eye;
                 need(cel(b, c));
             }
         for (int b : here) {
             Cat c = cats[size_t(b)];
             const Breed &is = motion::cats[b];
             need(cel(b, c)); // as it is now, or its key is held
-            for (int key = 0; key < kEach; key++) {
-                Cat then = c;
-                then.next[0] = {home(b) * kEach + key, true};
-                then.waiting = 1;
-                begin(b, then);
-                then.low = c.asleep || lie ? 1.f : 0.f; // on the way there it comes unforeseen: too many pictures for one in a hundred
-                need(cel(b, then));
-                then.low = c.low;
-                if (const Cel &here = cel(b, then); here.low <= 0 || here.low >= 1) need(here); // it has hardly set out
-            }
+            Cat next = c;
+            settle(next, 1);
+            passed(next);
+            for (const Cat &from : {c, next}) // pressed before the next frame, or with it
+                for (int way = from.low > 0; way < kEach * 2; way += from.low > 0 ? 2 : 1) { // quickly, or sitting not so quickly
+                    Cat then = from;
+                    then.next[0] = {home(b) * kEach + way / 2, way % 2 > 0};
+                    then.waiting = 1;
+                    begin(b, then, false);
+                    if (const Cel &on = cel(b, then); on.low <= 0 || on.low >= 1) need(on); // on the way there it comes unforeseen: too many pictures for one in a hundred
+                }
             if (settled(c)) continue;
             for (int i = 0; i < is.rest.count; i++) {
                 const Cel &on = motion::cels[is.rest.first + (lie ? i : is.rest.count - 1 - i)];
@@ -671,7 +740,7 @@ struct NekoCore {
             // The face swings a little less than the head.
             by = {by.x + key.x * much, by.y + key.y * much + 0.135f * (c.before->eye.y + cel(b, later).eye.y - 2 * on.eye.y)};
         }
-        const Vec eye = moved(b, {0, on.eye}).at;
+        const Vec eye = moved(b, {0, {on.eye.x + c.by.x, on.eye.y + c.by.y}}).at;
         const float co = std::cos(on.turn), si = std::sin(on.turn);
         const Mat head{co, si, -si, co, eye.x, eye.y};
         auto put = [&](const Placed &p, Vec at) { add(p.picture, head * Mat::move(p.at.x + at.x, p.at.y + at.y)); };
@@ -688,8 +757,11 @@ struct NekoCore {
         const Letter &l = letters[size_t(key)][size_t(aside)];
         const float age = float((now - l.born) / kFrame), alpha = 1 - smooth(1 - float((l.until - now) / kFades));
         const float pops = age <= 5 ? 0.6f + 0.54f * std::sin(kPi * 0.63f * age / 5) : 1 + 0.095f * std::max(0.f, 1 - (age - 5) / 3);
-        const Vec by = motion::aside, front = placeOf(key).letter, at{front.x + float(aside) * by.x, front.y + float(aside) * by.y};
         const Image &cap = images[LETTER];
+        const float edge = left + float(cap.w) * 0.57f; // for the middle of a keycap when it pops up
+        const Vec by = motion::aside, front = placeOf(key).letter;
+        Vec at{front.x + float(aside) * by.x, front.y + float(aside) * by.y};
+        if (front.x + (kLetters - 1) * by.x < edge) at = {std::max(front.x, edge - float(seat(catOf(key)) * kEach + key % kEach) * by.x), front.y - float(aside * cap.h) * 1.15f}; // no room at the side: above
         const Mat m = Mat::move(at.x, at.y - 24 * smooth(age / 8) - age * 10 / 27) * Mat::scale(pops * (1 - 0.12f * smooth((age - 19) / 8)));
         add(LETTER, m * Mat::move(-float(cap.w) / 2, -float(cap.h) / 2), alpha);
         float wide = 0; // in letter heights; the letters of East Asia are wider
@@ -708,13 +780,14 @@ struct NekoCore {
             if (does >= 0) down[c.steps[size_t(c.step)].key] = std::nearbyint(motion::travel * motion::gestures[does].load);
         }
         put(board().shadow);
-        for (int b : here) put(moved(b, cels[b]->shadow));
+        auto beside = [this](int b, Placed p) { return moved(b, {p.picture, {p.at.x + cats[size_t(b)].by.x, p.at.y + cats[size_t(b)].by.y}}); };
+        for (int b : here) put(beside(b, cels[b]->shadow));
         put(board().base);
         for (int b : here)
             for (int k = home(b) * kEach, end = k + kEach; k < end; k++)
                 put({k == space() ? motion::keys[k].space : motion::keys[k].cap, placeOf(k).at}, down[k]);
         for (int b : here) { // whoever is further right is further down, and in front
-            put(moved(b, cels[b]->body));
+            put(beside(b, cels[b]->body));
             if (cats[size_t(b)].face) drawFace(b);
         }
         for (int k = 0; k < KEYS; k++)
@@ -804,6 +877,7 @@ NkRect nk_content(const NekoCore *c) {
 }
 
 void nk_set_cats(NekoCore *c, int mask) { c->setCats(mask); }
+void nk_set_left(NekoCore *c, double x) { c->left = float(x); }
 void nk_set_rest_speed(NekoCore *c, double speed) { c->speed = speed; }
 
 int nk_key_for_mac(const NekoCore *c, int keycode, int keyboard) { return c->keyFor(spotForMac(keycode, keyboard)); }
@@ -863,7 +937,7 @@ void nk_pose_for_card(NekoCore *c) {
     Cat &cat = c->cats[NK_CHEESE]; // caught in the middle of a press
     cat.steps[0] = {c->space(), motion::allTheWay};
     cat.count = 1;
-    for (int b = 0; b < NK_BREEDS; b++) c->see(b);
+    for (int b = 0; b < NK_BREEDS; b++) c->see(b), c->stand(c->cats[size_t(b)]);
     c->draw();
 }
 

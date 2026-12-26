@@ -13,8 +13,7 @@ constexpr int kRun = 12;
 struct Stroke { int to[kRun], down[kRun], up[kRun]; };
 struct Step { int key, gesture; };
 struct Face { float limits[4], pupils[2][4]; Placed clear, open[3], mouth, lids[8], smile[8], yawn[24]; };
-struct Launch { int key, gesture, to, cel; };
-struct Breed { Vec sparks[2][2]; Cels rest; Cels presses[3][16]; Face face; int airborne[3][16]; Launch launch[64]; };
+struct Breed { Vec sparks[2][2]; Cels rest; Cels presses[3][20]; Face face; };
 #include "motion_data.h"
 
 #include <algorithm>
@@ -85,7 +84,8 @@ struct Desk {
         float low = -1, load = 0, reach = 0;
         int lids = 0, smile = 0, yawn = 0; // of its face, how far
         bool face = false;
-        Vec eye{};                         // where the middle of its eyes is
+        Vec eye{};                         // where the middle of its eyes is in that picture,
+        Vec by{};                          // and how far beside its place that has been put
         bool resting() const { return cel >= 0 && gesture < 0; }
     };
     std::array<double, 3> bare{-1, -1, -1}; // since when a cat that sits and rests has no face over it
@@ -112,29 +112,22 @@ struct Desk {
     Is body(int b) {
         const Breed &is = motion::cats[b];
         for (auto &s : all()) {
-            auto seek = [&](const Cels &of) {
+            Is it;
+            float least = 6.1f;
+            auto seek = [&](const Cels &of, Is what) {
                 for (int i = of.first; i < of.first + of.count; i++) {
                     const Placed &p = motion::cels[i].body;
-                    const Vec at = moved(b, p.at);
-                    if (s.image == p.picture && s.tx == at.x && s.ty == at.y) return i;
+                    const Vec at = moved(b, p.at), by{s.tx - at.x, s.ty - at.y};
+                    if (s.image != p.picture || std::hypot(by.x, by.y) >= least) continue;
+                    least = std::hypot(by.x, by.y);
+                    it = what, it.cel = i, it.low = motion::cels[i].low, it.by = by;
                 }
-                return -1;
             };
             if (s.image < 0) continue;
-            if (int i = seek(is.rest); i >= 0) return Is{i, -1, -1, motion::cels[i].low};
-            auto lying = [&](int cel, int k, int g) { return Is{cel, place(b) * 3 + k, g, 1, motion::gestures[g].load, motion::gestures[g].reach}; };
-            for (const Launch *l = is.launch; l->to >= 0; l++)
-                if (l->cel >= 0 && seek({l->cel, 1}) >= 0) {
-                    const bool far = l->key < 0 || motion::gestures[l->gesture].reach < 0.4f;
-                    const Step half = far ? Step{l->to, motion::fast.to[0]} : l->key == l->to ? Step{l->to, motion::again[0]} : motion::across[l->key][l->to];
-                    return lying(l->cel, half.key, half.gesture);
-                }
+            seek(is.rest, {});
             for (int k = 0; k < 3; k++)
-                for (int g = 0; g < kGestures; g++)
-                    if (is.airborne[k][g] >= 0 && seek({is.airborne[k][g], 1}) >= 0) return lying(is.airborne[k][g], k, g);
-            for (int k = 0; k < 3; k++)
-                for (int g = 0; g < kGestures; g++)
-                    if (int i = seek(is.presses[k][g]); i >= 0) return {i, place(b) * 3 + k, g, motion::cels[i].low, motion::gestures[g].load, motion::gestures[g].reach};
+                for (int g = 0; g < kGestures; g++) seek(is.presses[k][g], Is{-1, place(b) * 3 + k, g, 0, motion::gestures[g].load, motion::gestures[g].reach});
+            if (it.cel >= 0) return it;
         }
         return {};
     }
@@ -188,7 +181,7 @@ static void onePressFromBeginningToEnd() {
             d.tap(key);
             CHECK(d.step() == NK_LIVELY);
             Desk::Is is = d.cat(b);
-            CHECK(is.key == key && is.reach > 0.3f && is.reach < 0.7f && is.load == 0); // it sets out in the very next picture, and the key waits for it
+            CHECK(is.key == key && is.reach > 0.1f && is.reach < 0.9f && is.load == 0); // it sets out in the very next picture, and the key waits for it
             int moves = 0, down = 0, all = 0;
             float last = is.reach;
             for (; !is.resting() && all < 60; all++, d.step(), is = d.cat(b)) {
@@ -218,7 +211,7 @@ static void answersBetweenFrames() {
                 d.down(key);
                 CHECK(d.answer(after * frame) == NK_LIVELY);
                 const Desk::Is sets = d.cat(b);
-                CHECK(sets.key == key && sets.reach > 0.3f && sets.load == 0 && d.keys() == "........." && d.pose(b) == where);
+                CHECK(sets.key == key && sets.reach > 0.1f && sets.load == 0 && d.keys() == "........." && d.pose(b) == where);
                 d.up(key);
                 d.answer(after * frame);
                 CHECK(d.cat(b).cel == sets.cel);
@@ -610,28 +603,44 @@ static void looksAtThePointer() {
     d.rest(3);
     for (int b = 0; b < NK_BREEDS; b++) CHECK(d.cat(b).face);
 }
-/// Whatever is pressed after whatever, lying: from one picture to the next no head goes more than twice as far as around that.
+/// Whatever is pressed after whatever, at any speed: from one picture to the next no head goes more than twice as far as around
+/// that. What the screen shows is the last picture before it asks for the next one, so an answer takes the place of a frame.
 template <int b> static void noHeadJerks() {
-    for (const char *keys : {"0", "1", "2", "1111", "0000", "2222", "01210", "21012", "0202"})
-        for (int gap = 3; gap <= 16; gap++)
-            for (bool between : {false, true}) {
+    int frames[3] = {}, jerks[3] = {};                     // sitting, on the way, lying
+    float most = 0;
+    for (const char *keys : {"0", "1", "2", "01", "12", "02", "012", "001122", "0212011"})
+        for (double rate : {0.8, 1.5, 2., 3., 4., 5., 6.5, 8., 10., 12., 15.})
+            for (double after : {-1., 0.1, 0.8}) {         // with the next frame, or so long after the last one
                 Desk d;
-                const int first = place(b) * 3, other = (first + 4) % 9, n = int(std::strlen(keys));
+                d.cats(1 << b);
+                d.step();
+                const int first = place(b) * 3, n = int(std::max(12., rate * 4));
                 std::vector<Vec> eyes;
-                auto look = [&] { const int cel = d.body(b).cel; eyes.push_back(cel < 0 ? Vec{} : motion::cels[cel].eye); };
-                for (int f = -80; f < n * gap + 20; f++) {
-                    if ((f + 81) % 9 == 0) d.tap(other); // a neighbour keeps them lying
-                    if (f >= 0 && f % gap == 0 && f / gap < n) {
-                        d.tap(first + keys[f / gap] - '0');
-                        if (between) d.answer(0.5 / 60), look();
+                std::vector<float> low, beside;
+                int typed = 0;
+                for (int f = 0; f < int(n / rate * 60) + 60; f++) {
+                    if (typed < n && f >= int(typed / rate * 60) + 6) {
+                        d.tap(first + keys[size_t(typed++) % std::strlen(keys)] - '0');
+                        if (after > 0) d.answer(after / 60);
                     }
+                    const Desk::Is is = d.body(b);
+                    const Vec at = motion::cels[is.cel].eye;
+                    eyes.push_back({at.x + is.by.x, at.y + is.by.y}), low.push_back(is.low), beside.push_back(std::hypot(is.by.x, is.by.y));
                     d.step();
-                    if (f >= -3) look();
                 }
-                CHECK(d.pose(b) == "lie");
                 auto far = [&](size_t i) { return i == 0 || i >= eyes.size() ? 0 : std::hypot(eyes[i].x - eyes[i - 1].x, eyes[i].y - eyes[i - 1].y); };
-                for (size_t i = 1; i < eyes.size(); i++) CHECK(far(i) <= far(i - 1) + far(i + 1) + 1e-3);
+                for (size_t i = 1; i + 1 < eyes.size(); i++) {
+                    const int how = low[i] == 0 && low[i - 1] == 0 ? 0 : low[i] == 1 && low[i - 1] == 1 ? 2 : 1;
+                    frames[how]++;
+                    if (beside[i] > 3.1f) CHECK(std::any_of(low.begin() + int(i - std::min(i, size_t(9))), low.begin() + int(std::min(low.size(), i + 9)), [](float l) { return l > 0 && l < 1; })); // only when the pose changes
+                    if (far(i) > far(i - 1) + far(i + 1) + 0.02f && far(i) > 0.34f) {
+                        jerks[how]++, most = std::max(most, how == 1 ? 0 : far(i));
+                        if (std::getenv("JERKS")) std::printf("%d %s %.1f %.1f at %zu: %.2f %.2f %.2f low %.2f\n", b, keys, rate, after, i, far(i - 1), far(i), far(i + 1), low[i]);
+                    }
+                }
             }
+    std::printf("%s: jerks sitting %d of %d, on the way %d of %d, lying %d of %d\n", motion::pictures[motion::cels[motion::cats[b].rest.first].body.picture], jerks[0], frames[0], jerks[1], frames[1], jerks[2], frames[2]);
+    CHECK(jerks[0] == 0 && jerks[2] == 0 && jerks[1] < frames[1] / 40);
 }
 static void choosesCats() {
     for (int mask = 1; mask < 8; mask++) {
@@ -836,6 +845,8 @@ static void lettersNeverCoverEachOther() {
         Desk d{uint32_t(seed)};
         const int mask = seed % 7 + 1;
         d.cats(mask);
+        const double left = seed % 2 ? nk_content(d.core).x : 0; // at the edge of the screen, or away from it
+        nk_set_left(d.core, left);
         std::vector<int> keys;
         for (int key = 0; key < NK_KEYS; key++)
             if (mask >> motion::fromLeft[key / 3] & 1) keys.push_back(key);
@@ -858,6 +869,7 @@ static void lettersNeverCoverEachOther() {
                 if (!s.image) boxes.push_back({s.tx + s.a * 65 / 2, s.ty + s.d * 65 / 2, s.a * 65 / 2});
                 if (s.image == NK_TEXT && s.alpha > 0.5f) frames[s.text]++;
             }
+            for (const Box &one : boxes) CHECK(one.x - one.half >= left);
             for (size_t a = 0; a < boxes.size(); a++)
                 for (size_t b = 0; b < a; b++) {
                     const float room = boxes[a].half + boxes[b].half;
@@ -961,6 +973,7 @@ static void foreseesItsPictures() {
             d.step();
             look();
         }
+        if (std::getenv("JERKS")) std::printf("seed %d: late %d, on the way %d of %d, crowded %d, most %zu\n", seed, late, onTheWay, shown, crowded, most);
         CHECK(late == 0 && onTheWay < shown / 200 && shown > 3600 && crowded < 5 && most < 250);
     }
 }

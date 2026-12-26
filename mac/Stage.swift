@@ -124,6 +124,8 @@ final class Stage {
         let content = contentInView
         window.setFrame(CGRect(x: (place.x - content.midX).rounded(), y: (place.y - content.minY).rounded(),
                                width: nk_scene_width(core) * scale, height: nk_scene_height(core) * scale), display: true)
+        let beside = NSScreen.screens.map(\.frame).filter { $0.minY <= place.y && place.y < $0.maxY } // another screen may go on where one ends
+        nk_set_left(core, ((beside.map(\.minX).min() ?? window.frame.minX) - window.frame.minX) / scale)
     }
 
     private func keepOnScreen(_ p: CGPoint, _ size: CGSize, _ screens: [CGRect]) -> CGPoint {
