@@ -358,7 +358,7 @@ struct NekoCore {
         } else if (c.level > 0 && !isPrivate) {
             c.level = ++c.leaving < c.leave ? c.leaves * (1 - smooth(float(c.leaving) / float(c.leave))) : 0;
         }
-        const float looks = still && c.mood != Cat::YAWN && c.mood != Cat::SMILE ? 1 : 0;
+        const float looks = still && c.mood != Cat::YAWN && c.mood != Cat::SMILE ? 1.f : 0.f;
         c.looks = looks > c.looks ? std::min(looks, c.looks + 1.f / kLookBack) : std::max(looks, c.looks - 1.f / kLookAway);
         std::move_backward(c.gaze.begin(), c.gaze.end() - 1, c.gaze.end());
         c.gaze[0] = towards(b);
@@ -396,7 +396,7 @@ struct NekoCore {
             for (int b = 0; b < NK_BREEDS; b++) { // eyes shut from the next picture on, which there is only for sitting and for lying
                 Cat &c = cats[size_t(b)];
                 c.count = c.step = c.waiting = 0;
-                c.low = c.asleep || lie ? 1 : 0;
+                c.low = c.asleep || lie ? 1.f : 0.f;
                 c.face = c.low <= 0;
                 express(b, c);
                 see(b);
@@ -634,8 +634,10 @@ struct NekoCore {
                 then.next[0] = {home(b) * kEach + key, true};
                 then.waiting = 1;
                 begin(b, then);
-                then.low = c.asleep || lie ? 1 : 0; // on the way there it comes unforeseen: too many pictures for one in a hundred
+                then.low = c.asleep || lie ? 1.f : 0.f; // on the way there it comes unforeseen: too many pictures for one in a hundred
                 need(cel(b, then));
+                then.low = c.low;
+                if (const Cel &here = cel(b, then); here.low <= 0 || here.low >= 1) need(here); // it has hardly set out
             }
             if (settled(c)) continue;
             for (int i = 0; i < is.rest.count; i++) {
@@ -794,9 +796,9 @@ NkRect nk_content(const NekoCore *c) {
         b = std::max(b, double(p.at.y) + im.h);
     };
     holds(c->board().base);
-    for (int b : c->here) {
-        const Cels &rest = motion::cats[b].rest;
-        for (int i : {0, rest.count - 1}) holds(c->moved(b, motion::cels[rest.first + i].body));
+    for (int cat : c->here) {
+        const Cels &rest = motion::cats[cat].rest;
+        for (int i : {0, rest.count - 1}) holds(c->moved(cat, motion::cels[rest.first + i].body));
     }
     return {l, t, r - l, b - t};
 }

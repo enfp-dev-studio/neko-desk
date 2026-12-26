@@ -2,7 +2,7 @@
 :root {
   color-scheme: light dark;
   --room: #e4def6; --paper: #fbfaff; --ink: #29213d; --soft: #5d5476; --line: #29213d;
-  --cheese: #ffd966; --cheese-side: #dd9c28; --russian: #ffbec9; --russian-side: #de788e; --ragdoll: #a0d9fa; --ragdoll-side: #5098d0;
+  --cheese: #ffd966; --cheese-side: #dd9c28; --russian: #a0d9fa; --russian-side: #5098d0; --ragdoll: #ffbec9; --ragdoll-side: #de788e;
   --key-ink: #29213d;
 }
 @media (prefers-color-scheme: dark) {
