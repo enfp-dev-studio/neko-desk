@@ -87,6 +87,7 @@ struct Desk {
         Vec eye{};                         // where the middle of its eyes is
         bool resting() const { return cel >= 0 && gesture < 0; }
     };
+    std::array<double, 3> bare{-1, -1, -1}; // since when a cat that sits and rests has no face over it
     Is cat(int b = NK_CHEESE) {
         Is it = body(b);
         const Face &face = motion::cats[b].face;
@@ -98,7 +99,12 @@ struct Desk {
         it.face = step(&face.clear, 1);
         it.lids = step(face.lids, 8), it.smile = step(face.smile, 8), it.yawn = step(face.yawn, 24);
         if (it.face) CHECK((step(face.open, 1) > 0) + (it.lids > 0) + (it.smile > 0) + (it.yawn > 0) == 1); // one pair of eyes
-        else CHECK(!it.lids && !it.smile && !it.yawn && (it.low != 0 || it.key >= 0)); // it comes back when the cat sits again and rests
+        else CHECK(!it.lids && !it.smile && !it.yawn);
+        // It comes back when the cat sits again and rests; for the frame before, the eyes in the picture itself are open as well.
+        double &since = bare[size_t(b)];
+        if (it.face || it.low != 0 || it.key >= 0) since = -1;
+        else if (since < 0) since = t;
+        CHECK(since < 0 || t - since < 1.5 / 60);
         if (it.cel >= 0) it.eye = motion::cels[it.cel].eye;
         return it;
     }
