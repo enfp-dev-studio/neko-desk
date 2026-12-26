@@ -88,7 +88,7 @@ final class SceneView: NSView {
     }
 
     private func show(_ sprite: NkSprite, _ pictures: Pictures, _ written: [String: Any], in layer: CALayer, over old: (sprite: NkSprite, word: String)?) {
-        layer.isHidden = false
+        if old == nil { layer.isHidden = false }
         let fresh: Bool
         if sprite.image == NK_TEXT {
             let word = String(cString: sprite.text)

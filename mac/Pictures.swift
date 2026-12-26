@@ -3,7 +3,8 @@ import IOSurface
 
 /// The pictures the core draws, at the size they have on screen. Only those in use, and the last few, are open.
 final class Pictures {
-    private var open: [Int32: (picture: Picture, used: Int)] = [:] // and in which frame, last
+    private var open = [Picture?](repeating: nil, count: Int(nk_image_count())), count = 0 // one for each picture there is
+    private var used = [Int](repeating: .max, count: Int(nk_image_count())) // in which frame, last; nothing for those that stay
     private var coming: Set<Int32> = []
     private var bytes = 0, frame = 0, scale: CGFloat = 1
     private var size = 0 // which of them `coming` is for
@@ -11,8 +12,8 @@ final class Pictures {
     private(set) var late = 0 // how many had to be opened on the spot
 
     /// Enough for all that three cats do sitting, at the largest size, or for everything they do at the normal one.
-    private static let room = 88 << 20
-    private static let small = 64 << 10 // faces and the like stay open: there are not many
+    private static let room = 104 << 20
+    private static let small = 64 << 10 // faces and the like stay open, and what every scene has: there are not many
 
     static func url(_ path: String) -> URL {
         Bundle.main.resourceURL!.appendingPathComponent("assets/" + path)
@@ -46,27 +47,30 @@ final class Pictures {
         guard factor != scale else { return }
         scale = factor
         size += 1
-        open = [:]
+        open = open.map { _ in nil }
+        used = used.map { _ in .max }
+        count = 0
         coming = []
         bytes = 0
     }
 
     /// Whatever is on screen has to be asked for in every frame, or its place is given to another one.
     subscript(image: Int32) -> Picture {
-        if open[image] == nil {
+        let i = Int(image)
+        if open[i] == nil {
             late += 1
             keep(image, Pictures.read(image, scale))
         }
-        open[image]!.used = frame
-        return open[image]!.picture
+        if used[i] != .max { used[i] = frame }
+        return open[i]!
     }
 
     /// Opens them in the background, for the frames to come. This is the end of a frame.
     func prepare(_ images: UnsafeBufferPointer<Int32>) {
-        let each = open.isEmpty ? 0 : bytes / open.count // on the average
+        let each = count == 0 ? 0 : bytes / count // on the average
         for (i, image) in images.enumerated() where i * each < Pictures.room / 4 * 3 { // no more than there is room for
-            if open[image] != nil {
-                open[image]!.used = frame
+            if open[Int(image)] != nil {
+                if used[Int(image)] != .max { used[Int(image)] = frame }
             } else if coming.insert(image).inserted {
                 makeRoom()
                 reader.async { [scale, size] in
@@ -74,7 +78,7 @@ final class Pictures {
                     DispatchQueue.main.async { [self] in
                         guard size == self.size else { return }
                         coming.remove(image)
-                        if open[image] == nil { keep(image, read) }
+                        if open[Int(image)] == nil { keep(image, read) }
                     }
                 }
             }
@@ -83,17 +87,23 @@ final class Pictures {
     }
 
     private func keep(_ image: Int32, _ read: Picture) {
-        open[image] = (read, frame)
+        open[Int(image)] = read
+        used[Int(image)] = image >= nk_shape_count() && read.bytes > Pictures.small ? frame : .max
+        count += 1
         bytes += read.bytes
     }
     /// Also for what is coming, which gets the places of those that go. Nothing goes that is on screen or was just asked for.
     private func makeRoom() {
-        let each = open.isEmpty ? 0 : bytes / open.count
-        while bytes + coming.count * each > Pictures.room,
-              let oldest = open.filter({ $0.value.picture.bytes > Pictures.small }).min(by: { $0.value.used < $1.value.used }), oldest.value.used < frame {
-            bytes -= oldest.value.picture.bytes
-            open[oldest.key] = nil
-            Surfaces.giveBack(oldest.value.picture.surface)
+        let each = count == 0 ? 0 : bytes / count
+        while bytes + coming.count * each > Pictures.room {
+            var oldest = 0
+            for i in used.indices where used[i] < used[oldest] { oldest = i }
+            guard used[oldest] < frame, let gone = open[oldest] else { return }
+            bytes -= gone.bytes
+            open[oldest] = nil
+            used[oldest] = .max
+            count -= 1
+            Surfaces.giveBack(gone.surface)
         }
     }
 
