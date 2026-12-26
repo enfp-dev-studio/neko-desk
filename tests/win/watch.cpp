@@ -105,13 +105,14 @@ struct Refresh {
     bool told = false;
     ULONGLONG frame = 0, refresh = 0; // counted by the window manager: pictures it made, and refreshes of the screen
     double period = 0;
+    double received = 0, read = 0; // when the copy arrived and when we finished reading it
 };
 
 struct Screen {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
     ComPtr<IDXGIOutputDuplication> copies;
-    ComPtr<ID3D11Texture2D> part, corner;
+    ComPtr<ID3D11Texture2D> part;
     std::vector<RECT> parts;
     D3D11_BOX box{UINT_MAX, UINT_MAX, 0, 0, 0, 1}; // around all of them
     std::vector<BYTE> last, fresh;
@@ -141,14 +142,12 @@ struct Screen {
         check(parts.empty() ? E_INVALIDARG : S_OK, "the parts");
         D3D11_TEXTURE2D_DESC about{};
         about.Width = box.right - box.left;
-        about.Height = box.bottom - box.top;
+        about.Height = box.bottom - box.top + 1; // one extra row for the dot, read together with the keys
         about.MipLevels = about.ArraySize = about.SampleDesc.Count = 1;
         about.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
         about.Usage = D3D11_USAGE_STAGING;
         about.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
         check(device->CreateTexture2D(&about, nullptr, &part), "a place for the copy");
-        about.Width = about.Height = 1;
-        check(device->CreateTexture2D(&about, nullptr, &corner), "a place for the dot");
     }
     /// Waits a little for the next frame. When a part looks different in it, tells when it was shown; otherwise 0.
     double changed() {
@@ -160,23 +159,27 @@ struct Screen {
         if (hr == DXGI_ERROR_WAIT_TIMEOUT) return 0;
         check(hr, "the next frame");
         check(frame.As(&picture), "the picture of a frame");
+        const UINT dotRow = box.bottom - box.top;
         if (counts && info.LastPresentTime.QuadPart) {
+            const double received = now();
             DWM_TIMING_INFO own{};
             own.cbSize = sizeof own;
             latest = {seconds(info.LastPresentTime), info.AccumulatedFrames, 0, SUCCEEDED(DwmGetCompositionTimingInfo(nullptr, &own)), own.cFrame, own.cRefresh};
             LARGE_INTEGER period;
             period.QuadPart = LONGLONG(own.qpcRefreshPeriod);
             latest.period = seconds(period);
+            latest.received = received;
             const D3D11_BOX first{0, 0, 0, 1, 1, 1};
-            context->CopySubresourceRegion(corner.Get(), 0, 0, 0, 0, picture.Get(), 0, &first);
-            D3D11_MAPPED_SUBRESOURCE dot;
-            check(context->Map(corner.Get(), 0, D3D11_MAP_READ, 0, &dot), "reading the dot");
-            latest.dot = *static_cast<DWORD *>(dot.pData) & 0xFFFFFF;
-            context->Unmap(corner.Get(), 0);
+            context->CopySubresourceRegion(part.Get(), 0, 0, dotRow, 0, picture.Get(), 0, &first);
         }
         context->CopySubresourceRegion(part.Get(), 0, 0, 0, 0, picture.Get(), 0, &box);
         D3D11_MAPPED_SUBRESOURCE bits;
         check(context->Map(part.Get(), 0, D3D11_MAP_READ, 0, &bits), "reading the copy");
+        if (latest.at > 0) {
+            const BYTE *dot = static_cast<const BYTE *>(bits.pData) + size_t(dotRow) * bits.RowPitch;
+            std::memcpy(&latest.dot, dot, sizeof latest.dot);
+            latest.dot &= 0xFFFFFF;
+        }
         fresh.clear();
         for (const RECT &r : parts)
             for (LONG y = r.top; y < r.bottom; y++) {
@@ -184,7 +187,8 @@ struct Screen {
                 fresh.insert(fresh.end(), row + size_t(r.left - LONG(box.left)) * 4, row + size_t(r.right - LONG(box.left)) * 4);
             }
         context->Unmap(part.Get(), 0);
-        copies->ReleaseFrame();
+        check(copies->ReleaseFrame(), "releasing the frame");
+        if (latest.at > 0) latest.read = now();
         bool different = fresh != last;
         last.swap(fresh);
         return different ? seconds(info.LastPresentTime) : 0;
@@ -232,7 +236,9 @@ void countRefreshes(Screen &screen, int count, char **words) {
         press(scan, false);
         std::string why = shown <= start ? "no answer" : seen.front().at <= 0 ? "nothing before the key" : doubt(seen, dot);
         std::printf("%.1f %d %s |", shown > start ? 1000 * (shown - start) : -1., why.empty() ? int(seen.size()) - 1 : 0, why.empty() ? "ok" : why.c_str());
-        for (const Refresh &r : seen) std::printf(" %.1f:%u:%lu:%llu:%llu", 1000 * (r.at - start), r.together, r.dot, r.frame - seen.front().frame, r.refresh - seen.front().refresh);
+        for (const Refresh &r : seen)
+            std::printf(" %.1f:%u:%lu:%llu:%llu:%.2f:%.2f", 1000 * (r.at - start), r.together, r.dot, r.frame - seen.front().frame,
+                        r.refresh - seen.front().refresh, 1000 * (r.received - r.at), 1000 * (r.read - r.received));
         std::printf("\n");
         for (double until = now() + 0.55 + 0.007 * (i % 5); now() < until;) see(); // not always at the same moment of a frame
     }

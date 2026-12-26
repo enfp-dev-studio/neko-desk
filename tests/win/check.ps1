@@ -196,7 +196,7 @@ function Answers([string]$who, [string]$Place) { # twenty presses, the ms until 
 }
 function Refreshes([string]$who, [string]$Place) { # twenty more, the refreshes of the screen and the ms until each
     $lines = @(WatchLines (@('refreshes') + $scans * 5) -Place $Place); $script:sent += 20
-    Write-Host "     $who, <ms> <refreshes> <why> | <ms from the key>:<refreshes in one>:<dot>:<pictures by the window manager>:<refreshes by the window manager>, for each it told of"
+    Write-Host "     $who, <ms> <refreshes> <why> | <ms from the key>:<refreshes in one>:<dot>:<pictures by the window manager>:<refreshes by the window manager>:<ms to receive>:<ms to read>, for each it told of"
     $lines | ForEach-Object { Write-Host "       $_" }
     Read-Refreshes $lines
 }
