@@ -920,7 +920,7 @@ static void everyKeyHasItsPlace() {
 /// An app that opens only what it was told about in time does not have to stop and open a picture for a cat, but for a press that
 /// begins while the cat changes its pose.
 static void foreseesItsPictures() {
-    for (int seed = 1; seed <= 6; seed++) {
+    for (int seed : {1, 2, 3, 4, 94, 198}) { // with the last two a press comes just as the cats set out to lie down
         std::srand(unsigned(seed));
         Desk d{uint32_t(seed)};
         d.cats(7);

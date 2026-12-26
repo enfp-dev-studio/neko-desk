@@ -150,7 +150,8 @@ final class Page: NSView {
                                                    .fast: (255, 255, 0), .ramp: (255, 255, 255), .password: (255, 0, 255), .over: (0, 255, 255)]
     static var beat = false { didSet { show(beatMark, beat ? (255, 255, 255) : (0, 0, 0)) } } // turns with every key press
     static var part = Part.rest { didSet { show(partMark, colours[part]!) } }
-    private static let beatMark = CALayer(), partMark = CALayer()
+    private static let beatMark = CALayer(), partMark = CALayer(), frameMark = CALayer()
+    private static var link: CVDisplayLink?, frames = 0
     static let markSide: CGFloat = 40
 
     private static func show(_ mark: CALayer, _ c: (Int, Int, Int)) {
@@ -162,12 +163,22 @@ final class Page: NSView {
     }
     func addMarks() {
         wantsLayer = true
-        for (i, mark) in [Page.beatMark, Page.partMark].enumerated() {
+        for (i, mark) in [Page.beatMark, Page.partMark, Page.frameMark].enumerated() {
             mark.frame = CGRect(x: 40 + CGFloat(i) * Page.markSide, y: 100, width: Page.markSide, height: Page.markSide)
             layer!.addSublayer(mark)
         }
         Page.beat = false
         Page.part = .rest
+        // The third one changes with every frame of the screen, so the film tells how many of them it got.
+        CVDisplayLinkCreateWithActiveCGDisplays(&Page.link)
+        CVDisplayLinkSetOutputHandler(Page.link!) { _, _, _, _, _ in
+            DispatchQueue.main.async {
+                Page.frames += 1
+                Page.show(Page.frameMark, [(0, 0, 0), (85, 85, 85), (170, 170, 170), (255, 255, 255)][Page.frames % 4])
+            }
+            return kCVReturnSuccess
+        }
+        CVDisplayLinkStart(Page.link!)
     }
     override var acceptsFirstResponder: Bool { true }
     override func keyDown(with event: NSEvent) {}
@@ -201,7 +212,7 @@ func measure(film: String, into result: String) async throws {
     reader.add(output)
     reader.startReading()
 
-    var pressed: [(Double, Page.Part)] = [], parts: [(Double, Page.Part)] = [], keys: [Double] = [], anything: [Double] = [], frames: [Double] = []
+    var pressed: [(Double, Page.Part)] = [], parts: [(Double, Page.Part)] = [], keys: [Double] = [], anything: [Double] = [], frames: [Double] = [], shown: [Double] = [], grey = 0
     var poses: [(at: Double, sits: Bool, during: Page.Part)] = [] // whenever the cat lies down or sits up
     var last: [UInt8] = [], lastKeys: [UInt8] = [], beat = false
     while let sample = output.copyNextSampleBuffer() {
@@ -236,6 +247,9 @@ func measure(film: String, into result: String) async throws {
         let isWhite = colour(marks.minX + marks.width * 0.25, marks.midY).1 > 128
         if isWhite != beat { pressed.append((t, near)) }
         beat = isWhite
+        let now = colour(marks.maxX + marks.width * 0.25, marks.midY).1 // the third square
+        if abs(now - grey) > 40 { shown.append(t) }
+        grey = now
         let there = colour(behind.x, behind.y), plain = colour(filmed.minX + 3, filmed.minY + 3)
         let sits = abs(there.0 - plain.0) + abs(there.1 - plain.1) + abs(there.2 - plain.2) <= 60
         if poses.last?.sits != sits { poses.append((t, sits, near)) }
@@ -258,14 +272,15 @@ func measure(film: String, into result: String) async throws {
     check("presses answered", singles.count == 20 && delays.count == 20, "\(delays.count) of \(singles.count)")
     if !delays.isEmpty { check("delay ms (median, worst)", delays[delays.count / 2] <= 50, [Int(delays[delays.count / 2]), Int(delays.last!)]) }
     let steady = [Page.Part.single, .slow, .brisk, .fast].map { part in poses.dropFirst().filter { $0.during == part }.count }
-    check("pose changes at 2, 1, 5 and 15 presses a second", steady == [0, 0, 1, 0], steady)
+    check("pose changes at 2, 1, 5 and 15 presses a second", steady == [0, 0, 1, 1], steady) // it lies down for each of the last two, once
     for (i, part) in parts.enumerated() where i + 1 < parts.count {
         let until = parts[i + 1].0, during = anything.filter { $0 >= part.0 && $0 < until }
         switch part.1 {
         case .slow, .brisk, .fast:
             let count = frames.filter { $0 >= part.0 && $0 < until }.count, gaps = zip(during.dropFirst(), during).map { $0 - $1 }
-            results["movement, \(part.1)"] = ["film frames": count, "of them different": during.count, "longest gap ms": Int((gaps.max() ?? 0) * 1000)]
-            let restUntil = until + 1.1 // the next press comes after 1.2 s
+            results["movement, \(part.1)"] = ["film frames": count, "of them new": shown.filter { $0 >= part.0 && $0 < until }.count, "with other cats": during.count, "longest gap ms": Int((gaps.max() ?? 0) * 1000)]
+            print("    ", part.1, results["movement, \(part.1)"]!)
+            let restUntil = until + 2.4 // the next press comes after 2.5 s
             let tail = (keys.last { $0 >= until && $0 < restUntil } ?? until) - until
             check("still moving after \(part.1), s", tail < 0.5, (tail * 100).rounded() / 100)
             let presses = pressed.filter { $0.1 == part.1 }.count, answers = keys.filter { $0 >= part.0 && $0 < until + 0.1 }.count
@@ -327,7 +342,7 @@ func write(to path: String) throws {
         Page.part = part
         sent += await type(rate, for: 6)
         Page.part = .rest
-        await wait(1.2)
+        await wait(2.5) // time to sit up
     }
 
     // A held key: one press, then repeats without a release.
