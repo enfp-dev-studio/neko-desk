@@ -269,6 +269,14 @@ func measure(film: String, into result: String) async throws {
     // From the frame a key press shows in to the frame the keyboard moves in.
     let singles = pressed.filter { $0.1 == .single }.map(\.0)
     let delays = singles.compactMap { t in keys.first { $0 >= t && $0 < t + 0.3 }.map { ($0 - t) * 1000 } }.sorted()
+    // For a press without an answer: did the film miss the moment, did nothing of the cats move, or only no key?
+    results["every press"] = singles.enumerated().map { i, t in
+        func first(_ times: [Double]) -> Int { times.first { $0 >= t && $0 < t + 0.3 }.map { Int(($0 - t) * 1000) } ?? -1 }
+        let film = frames.filter { $0 >= t - 0.05 && $0 < t + 0.3 }, hole = zip(film.dropFirst(), film).map { $0 - $1 }.max() ?? 0
+        let line = "\(i + 1): the cat after \(first(anything)) ms, a key after \(first(keys)) ms; \(film.count) frames of film, \(shown.filter { $0 >= t - 0.05 && $0 < t + 0.3 }.count) of them new, longest pause \(Int(hole * 1000)) ms"
+        print("    ", line)
+        return line
+    }
     check("presses answered", singles.count == 20 && delays.count == 20, "\(delays.count) of \(singles.count)")
     if !delays.isEmpty { check("delay ms (median, worst)", delays[delays.count / 2] <= 50, [Int(delays[delays.count / 2]), Int(delays.last!)]) }
     let steady = [Page.Part.single, .slow, .brisk, .fast].map { part in poses.dropFirst().filter { $0.during == part }.count }
@@ -337,7 +345,9 @@ func write(to path: String) throws {
         key(down: false)
         sent += 1
     }
-    await wait(0.6)
+    Page.part = .rest
+    for _ in 0..<24 where Int(setting("dayCount") ?? 0) - already != sent { await wait(0.5) } // the app saves it every ten seconds
+    check("presses counted one by one", Int(setting("dayCount") ?? 0) - already == sent, Int(setting("dayCount") ?? 0) - already)
     for (part, rate) in [(Page.Part.slow, 1.0), (.brisk, 5), (.fast, 15)] {
         Page.part = part
         sent += await type(rate, for: 6)

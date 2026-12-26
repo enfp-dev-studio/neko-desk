@@ -1,8 +1,8 @@
 # Runs the program on its own in an empty folder, types and clicks for real, and takes pictures.
-# Usage: check.ps1 <Neko Desk.exe> <output folder>. The target `watch` has to be built next to the program.
+# Usage: check.ps1 <Neko Desk.exe> <output folder>. The targets `watch` and `plain` have to be built next to the program.
 param([string]$Program, [string]$Out)
 $ErrorActionPreference = 'Stop'
-$watcher = Join-Path (Resolve-Path (Split-Path $Program)) 'watch.exe'
+$watcher, $plainWindow = 'watch.exe', 'plain.exe' | ForEach-Object { Join-Path (Resolve-Path (Split-Path $Program)) $_ }
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives, System.Threading.Thread @'
 using System;
@@ -177,9 +177,9 @@ Strike (@(0x10, 0x31, 0x26, 0x1E) * 30) 15; $sent += 120
 # How soon the keys on the screen answer, and how often the picture changes while typing.
 $r = CatsAt
 $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
-function Watch([string[]]$what, [switch]$Whole) { # the keys of the cats, or all there is; our own window keeps working meanwhile
+function Watch([string[]]$what, [switch]$Whole, [string]$Place) { # the keys of the cats, or all there is, or somewhere else; our own window keeps working meanwhile
     $info = [System.Diagnostics.ProcessStartInfo]@{ FileName = $watcher; RedirectStandardOutput = $true; CreateNoWindow = $true }
-    $parts = $Whole ? "$($r.Left),$($r.Top),$w,$h" : (($fronts | ForEach-Object { "$($r.Left + [int]($w * $_.X)),$($r.Top + [int]($h * $_.Y)),$([int]($w * $_.W)),$([int]($h * $_.H))" }) -join ';')
+    $parts = $Place ? $Place : $Whole ? "$($r.Left),$($r.Top),$w,$h" : (($fronts | ForEach-Object { "$($r.Left + [int]($w * $_.X)),$($r.Top + [int]($h * $_.Y)),$([int]($w * $_.W)),$([int]($h * $_.H))" }) -join ';')
     @($parts) + $what | ForEach-Object { $info.ArgumentList.Add("$_") }
     $p = [System.Diagnostics.Process]::Start($info)
     $said = $p.StandardOutput.ReadToEndAsync()
@@ -191,12 +191,24 @@ Wait 2
 $scans = 0x10, 0x31, 0x26, 0x1E
 $delays = @(Watch (@('answers') + $scans * 5)); $sent += 20
 $answered = @($delays | Where-Object { $_ -ge 0 } | Sort-Object)
+Write-Host "     every one of them, ms: $($delays -join ' ')"
 Check 'presses answered' ($answered.Count -eq 20) "$($answered.Count) of 20"
 if ($answered) { $median = $answered[[int][Math]::Floor($answered.Count / 2)]; Check 'delay ms (median, worst)' ($median -le 33.4) "$median, $($answered[-1])" }
 # The paw sets out before the key goes down, so something of the cat moves a frame earlier.
-$first = @(Watch (@('answers') + $scans * 5) -Whole | Where-Object { $_ -ge 0 } | Sort-Object); $sent += 20
+$moves = @(Watch (@('answers') + $scans * 5) -Whole); $sent += 20
+$first = @($moves | Where-Object { $_ -ge 0 } | Sort-Object)
+Write-Host "     every one of them, ms: $($moves -join ' ')"
 Check 'the cat answers every press' ($first.Count -eq 20) "$($first.Count) of 20"
 if ($first) { Write-Host "     until the cat moves, ms (median, worst): $($first[[int][Math]::Floor($first.Count / 2)]), $($first[-1])" }
+# What of that is this computer: the same of a window that only changes its colour, at once in one half and with the next frame in the other.
+$other = Start-Process $plainWindow 600, 200 -PassThru; Wait 1
+foreach ($half in @('at once', '600,200,60,60'), @('with the next frame', '660,200,60,60')) {
+    $these = @(Watch (@('answers') + $scans * 5) -Place $half[1]); $sent += 20
+    $sorted = @($these | Sort-Object)
+    Write-Host "     a plain window, $($half[0]), ms (median, worst): $($sorted[10]), $($sorted[-1]), every one of them: $($these -join ' ')"
+}
+[void][Win]::PostMessage((Find 'NekoDeskPlain'), 0x10, 0, 0); [void]$other.WaitForExit(5000)
+$form.Activate(); $plain.Select(); Wait 0.5
 foreach ($rate in 1, 5, 15) {
     $pressed, $last, $changes = Watch (@('typing', $rate, 5) + $scans); $sent += $pressed; $changes = @($changes)
     $gap = 0; for ($i = 1; $i -lt $changes.Count; $i++) { $gap = [Math]::Max($gap, $changes[$i] - $changes[$i - 1]) }
